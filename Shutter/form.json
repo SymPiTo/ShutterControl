@@ -1,1 +1,50 @@
-
+{
+    "elements": [
+        {
+            "type": "SelectVariable",
+            "name": "PositionVariableID",
+            "caption": "Position Variable (0–100 %)"
+        },
+        {
+            "type": "SelectScript",
+            "name": "ActionScriptID",
+            "caption": "Aktions-Skript (optional)"
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "DefaultStep",
+            "caption": "Schrittweite (%)",
+            "minimum": 1,
+            "maximum": 50
+        },
+        {
+            "type": "CheckBox",
+            "name": "InvertPosition",
+            "caption": "Position invertieren (0 = offen, 100 = geschlossen)"
+        }
+    ],
+    "actions": [
+        {
+            "type": "Button",
+            "label": "Auf",
+            "onClick": "SHC_MoveUp($id);"
+        },
+        {
+            "type": "Button",
+            "label": "Stopp",
+            "onClick": "SHC_Stop($id);"
+        },
+        {
+            "type": "Button",
+            "label": "Ab",
+            "onClick": "SHC_MoveDown($id);"
+        }
+    ],
+    "status": [
+        {
+            "code": 102,
+            "icon": "active",
+            "caption": "Aktiv"
+        }
+    ]
+}
