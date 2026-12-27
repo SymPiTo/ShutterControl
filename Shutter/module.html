@@ -1,1 +1,212 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+        :root {
+            --accent: var(--accent-color, #2b7de9);
+            --on-accent: var(--on-accent-color, #ffffff);
+            --text: var(--content-color, #e6e8ec);
+            --card: var(--card-color, rgba(255, 255, 255, 0.06));
+            --muted: var(--disabled-color, rgba(230, 232, 236, 0.55));
+            --font: var(--font-size, 14px);
+        }
 
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: calc(var(--margin-top, 8px) * 0.5) calc(var(--margin-side, 8px) * 0.5);
+            font-family: 'Poppins', system-ui, sans-serif;
+            font-size: var(--font);
+            color: var(--text);
+            background: transparent;
+            user-select: none;
+        }
+
+        .tile {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 12px;
+            align-items: center;
+            height: 100%;
+            min-height: 150px;
+        }
+
+        .shutter-stage {
+            position: relative;
+            height: 132px;
+            border-radius: 10px;
+            background: var(--card);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+        }
+
+        .shutter-curtain {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 0%;
+            background: linear-gradient(
+                to bottom,
+                color-mix(in srgb, var(--accent) 45%, transparent),
+                color-mix(in srgb, var(--accent) 75%, transparent)
+            );
+            transition: height 220ms ease;
+        }
+
+        .shutter-label {
+            position: relative;
+            z-index: 2;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 2px;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+        }
+
+        .position-value {
+            font-size: calc(var(--font) * 1.6);
+            font-weight: 700;
+        }
+
+        .hint {
+            font-size: calc(var(--font) * 0.8);
+            color: var(--muted);
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        button {
+            border: 0;
+            border-radius: 8px;
+            padding: 8px 12px;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+            background: var(--card);
+            color: var(--text);
+        }
+
+        button.primary {
+            background: var(--accent);
+            color: var(--on-accent);
+        }
+
+        .slider-row {
+            grid-column: 1 / -1;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        input[type="range"] {
+            flex: 1;
+            accent-color: var(--accent);
+        }
+    </style>
+</head>
+<body>
+    <div class="tile">
+        <div class="shutter-stage" onclick="cycleStep()">
+            <div id="curtain" class="shutter-curtain"></div>
+            <div class="shutter-label">
+                <div id="posText" class="position-value">0 %</div>
+                <div id="statusHint" class="hint">Bereit</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="primary" type="button" onclick="sendAction('up')">Auf</button>
+            <button type="button" onclick="sendAction('stop')">Stopp</button>
+            <button type="button" onclick="sendAction('down')">Ab</button>
+        </div>
+
+        <div class="slider-row">
+            <input id="slider" type="range" min="0" max="100" value="0" oninput="previewPosition(this.value)" onchange="sendPosition(this.value)" />
+        </div>
+    </div>
+
+    <script>
+        let currentPosition = 0;
+        let stepSize = 25;
+
+        function render(position) {
+            const clamped = Math.max(0, Math.min(100, Number(position) || 0));
+            currentPosition = clamped;
+
+            // 100 % = offen (Behang 0 %), 0 % = geschlossen (Behang 100 %)
+            const curtainHeight = 100 - clamped;
+            document.getElementById('curtain').style.height = curtainHeight + '%';
+            document.getElementById('posText').textContent = clamped + ' %';
+            document.getElementById('slider').value = clamped;
+        }
+
+        function previewPosition(value) {
+            render(value);
+        }
+
+        function sendPosition(value) {
+            const pos = Math.max(0, Math.min(100, Number(value) || 0));
+            render(pos);
+            postToSymcon({ type: 'setPosition', value: pos });
+        }
+
+        function sendAction(command) {
+            postToSymcon({ type: 'command', command });
+        }
+
+        function cycleStep() {
+            const next = currentPosition >= 100 ? 0 : Math.min(100, currentPosition + stepSize);
+            sendPosition(next);
+        }
+
+        function postToSymcon(payload) {
+            if (typeof window.symconSend === 'function') {
+                window.symconSend(JSON.stringify(payload));
+            } else if (window.parent) {
+                window.parent.postMessage(JSON.stringify(payload), '*');
+            }
+        }
+
+        // Von IP-Symcon HTML-SDK aufgerufen (falls verfügbar)
+        window.handleMessage = function (data) {
+            try {
+                const msg = typeof data === 'string' ? JSON.parse(data) : data;
+                if (typeof msg.position === 'number') {
+                    render(msg.position);
+                }
+                if (typeof msg.step === 'number') {
+                    stepSize = msg.step;
+                }
+                const hint = document.getElementById('statusHint');
+                if (hint && msg.hasTarget === false) {
+                    hint.textContent = 'Keine Variable verknüpft';
+                } else if (hint) {
+                    hint.textContent = 'Aktiv';
+                }
+            } catch (e) {
+                console.error('ShutterControl payload error:', e);
+            }
+        };
+
+        window.addEventListener('message', (event) => {
+            if (event && event.data) {
+                window.handleMessage(event.data);
+            }
+        });
+
+        render(0);
+    </script>
+</body>
+</html>
