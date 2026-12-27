@@ -1,14 +1,42 @@
 {
     "elements": [
         {
+            "type": "Select",
+            "name": "Vendor",
+            "caption": "Hersteller / Aktor-Typ",
+            "options": [
+                { "caption": "Homematic / HmIP", "value": "homematic" },
+                { "caption": "Zigbee", "value": "zigbee" }
+            ]
+        },
+        {
             "type": "SelectVariable",
-            "name": "PositionVariableID",
-            "caption": "Position Variable (0–100 %)"
+            "name": "LevelVariableID",
+            "caption": "Homematic LEVEL-Variable (0.0–1.0)",
+            "visible": "Vendor === 'homematic'"
+        },
+        {
+            "type": "SelectVariable",
+            "name": "HmStopVariableID",
+            "caption": "Homematic STOP-Variable (optional)",
+            "visible": "Vendor === 'homematic'"
+        },
+        {
+            "type": "SelectVariable",
+            "name": "ZigbeePositionVariableID",
+            "caption": "Zigbee Position-Variable (0–100)",
+            "visible": "Vendor === 'zigbee'"
+        },
+        {
+            "type": "SelectVariable",
+            "name": "ZigbeeStateVariableID",
+            "caption": "Zigbee State-Variable (OPEN/CLOSE/STOP, optional)",
+            "visible": "Vendor === 'zigbee'"
         },
         {
             "type": "SelectScript",
-            "name": "ActionScriptID",
-            "caption": "Aktions-Skript (optional)"
+            "name": "FallbackScriptID",
+            "caption": "Optionales Skript (z. B. MQTT/RPC-Fallback)"
         },
         {
             "type": "NumberSpinner",
@@ -20,31 +48,12 @@
         {
             "type": "CheckBox",
             "name": "InvertPosition",
-            "caption": "Position invertieren (0 = offen, 100 = geschlossen)"
+            "caption": "Position invertieren"
         }
     ],
     "actions": [
-        {
-            "type": "Button",
-            "label": "Auf",
-            "onClick": "SHC_MoveUp($id);"
-        },
-        {
-            "type": "Button",
-            "label": "Stopp",
-            "onClick": "SHC_Stop($id);"
-        },
-        {
-            "type": "Button",
-            "label": "Ab",
-            "onClick": "SHC_MoveDown($id);"
-        }
-    ],
-    "status": [
-        {
-            "code": 102,
-            "icon": "active",
-            "caption": "Aktiv"
-        }
+        { "type": "Button", "label": "Auf", "onClick": "SHC_MoveUp($id);" },
+        { "type": "Button", "label": "Stopp", "onClick": "SHC_Stop($id);" },
+        { "type": "Button", "label": "Ab", "onClick": "SHC_MoveDown($id);" }
     ]
 }
