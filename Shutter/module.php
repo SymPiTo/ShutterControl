@@ -8,6 +8,7 @@ class ShutterControl extends IPSModuleStrict
     {
         parent::Create();
 
+        // Eigenschaften (Aktor-Auswahl und Zielinstanzen/-variablen)
         $this->RegisterPropertyString('ActorType', 'hmip_broll_2');
         $this->RegisterPropertyInteger('HmInstanceID', 0);
         $this->RegisterPropertyInteger('HmLevelVariableID', 0);
@@ -17,10 +18,11 @@ class ShutterControl extends IPSModuleStrict
         $this->RegisterPropertyInteger('DefaultStep', 25);
         $this->RegisterPropertyBoolean('InvertPosition', false);
 
+        // Interne Statusvariable (0 = geschlossen, 100 = offen)
         $this->RegisterVariableInteger('Position', $this->Translate('Position'), '~Intensity.100', 10);
         $this->EnableAction('Position');
 
-        // HTML-SDK Kachel-Darstellung
+        // Kachel-Visualisierung (HTML-SDK)
         $this->SetVisualizationType(1);
     }
 
@@ -28,8 +30,14 @@ class ShutterControl extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
+        // Bestehende Referenzen und Nachrichten sauber zurücksetzen
         foreach ($this->GetReferenceList() as $referenceID) {
             $this->UnregisterReference($referenceID);
+        }
+        foreach ($this->GetMessageList() as $senderID => $messages) {
+            foreach ($messages as $message) {
+                $this->UnregisterMessage($senderID, $message);
+            }
         }
 
         $syncVarID = $this->GetSyncVariableID();
@@ -39,14 +47,14 @@ class ShutterControl extends IPSModuleStrict
             $this->SyncFromActorVariable($syncVarID);
         }
 
-        $this->UpdateVisualizationValue();
+        $this->PushVisualizationState();
     }
 
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
     {
         if ($Message === VM_UPDATE && $SenderID === $this->GetSyncVariableID()) {
             $this->SyncFromActorVariable($SenderID);
-            $this->UpdateVisualizationValue();
+            $this->PushVisualizationState();
         }
     }
 
@@ -56,6 +64,7 @@ class ShutterControl extends IPSModuleStrict
             $this->SetPosition((int) $Value);
             return;
         }
+
         throw new Exception('Invalid Ident: ' . $Ident);
     }
 
@@ -70,7 +79,8 @@ class ShutterControl extends IPSModuleStrict
         if (is_string($rawPayload)) {
             $this->HandleVisualizationPayload($rawPayload);
         } elseif (is_array($rawPayload)) {
-            $this->HandleVisualizationPayload(json_encode($rawPayload, JSON_THROW_ON_ERROR));
+            $json = json_encode($rawPayload, JSON_THROW_ON_ERROR);
+            $this->HandleVisualizationPayload($json);
         }
 
         return '';
@@ -78,7 +88,12 @@ class ShutterControl extends IPSModuleStrict
 
     public function GetVisualizationTile(): string
     {
-        $html = file_get_contents(__DIR__ . '/module.html');
+        $path = __DIR__ . '/module.html';
+        if (!is_file($path)) {
+            return '';
+        }
+
+        $html = file_get_contents($path);
         return $html === false ? '' : $html;
     }
 
@@ -127,7 +142,7 @@ class ShutterControl extends IPSModuleStrict
             $this->SendIluminizePosition($actorPosition);
         }
 
-        $this->UpdateVisualizationValue();
+        $this->PushVisualizationState();
     }
 
     private function HandleVisualizationPayload(string $Payload): void
@@ -144,10 +159,10 @@ class ShutterControl extends IPSModuleStrict
 
         if ($msg['type'] === 'command' && isset($msg['command'])) {
             match ($msg['command']) {
-                'up'      => $this->MoveUp(),
-                'down'    => $this->MoveDown(),
-                'stop'    => $this->Stop(),
-                default   => null,
+                'up'    => $this->MoveUp(),
+                'down'  => $this->MoveDown(),
+                'stop'  => $this->Stop(),
+                default => null,
             };
         }
     }
@@ -205,7 +220,7 @@ class ShutterControl extends IPSModuleStrict
         $this->SetValue('Position', $percent);
     }
 
-    private function UpdateVisualizationValue(): void
+    private function PushVisualizationState(): void
     {
         $payload = [
             'position'   => (int) $this->GetValue('Position'),

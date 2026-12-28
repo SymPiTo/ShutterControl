@@ -2,7 +2,7 @@
     "id": "{BADBB4DA-F10C-A8A6-6E36-DCFAC821A082}",
     "name": "ShutterControl",
     "type": 3,
-    "vendor": "",
+    "vendor": "PiTo",
     "aliases": [
         "Shutter Control"
     ],
