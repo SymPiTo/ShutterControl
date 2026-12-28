@@ -20,6 +20,7 @@ class ShutterControl extends IPSModuleStrict
         $this->RegisterVariableInteger('Position', $this->Translate('Position'), '~Intensity.100', 10);
         $this->EnableAction('Position');
 
+        // HTML-SDK Kachel-Darstellung
         $this->SetVisualizationType(1);
     }
 
@@ -47,6 +48,38 @@ class ShutterControl extends IPSModuleStrict
             $this->SyncFromActorVariable($SenderID);
             $this->UpdateVisualizationValue();
         }
+    }
+
+    public function RequestAction(string $Ident, mixed $Value): void
+    {
+        if ($Ident === 'Position') {
+            $this->SetPosition((int) $Value);
+            return;
+        }
+        throw new Exception('Invalid Ident: ' . $Ident);
+    }
+
+    public function ReceiveData(string $JSONString): string
+    {
+        $data = json_decode($JSONString, true);
+        if (!is_array($data)) {
+            return '';
+        }
+
+        $rawPayload = $data['Buffer'] ?? $data['payload'] ?? $data;
+        if (is_string($rawPayload)) {
+            $this->HandleVisualizationPayload($rawPayload);
+        } elseif (is_array($rawPayload)) {
+            $this->HandleVisualizationPayload(json_encode($rawPayload, JSON_THROW_ON_ERROR));
+        }
+
+        return '';
+    }
+
+    public function GetVisualizationTile(): string
+    {
+        $html = file_get_contents(__DIR__ . '/module.html');
+        return $html === false ? '' : $html;
     }
 
     public function MoveUp(): void
@@ -97,6 +130,28 @@ class ShutterControl extends IPSModuleStrict
         $this->UpdateVisualizationValue();
     }
 
+    private function HandleVisualizationPayload(string $Payload): void
+    {
+        $msg = json_decode($Payload, true);
+        if (!is_array($msg) || !isset($msg['type'])) {
+            return;
+        }
+
+        if ($msg['type'] === 'setPosition' && isset($msg['value'])) {
+            $this->SetPosition((int) $msg['value']);
+            return;
+        }
+
+        if ($msg['type'] === 'command' && isset($msg['command'])) {
+            match ($msg['command']) {
+                'up'      => $this->MoveUp(),
+                'down'    => $this->MoveDown(),
+                'stop'    => $this->Stop(),
+                default   => null,
+            };
+        }
+    }
+
     private function SendHmIPBroll2Position(int $Percent): void
     {
         $instanceID = $this->ReadPropertyInteger('HmInstanceID');
@@ -105,7 +160,6 @@ class ShutterControl extends IPSModuleStrict
         }
 
         $level = max(0.0, min(1.0, $Percent / 100.0));
-
         if (function_exists('HM_WriteValueFloat')) {
             HM_WriteValueFloat($instanceID, 'LEVEL', $level);
         }
@@ -154,10 +208,10 @@ class ShutterControl extends IPSModuleStrict
     private function UpdateVisualizationValue(): void
     {
         $payload = [
-            'position'  => (int) $this->GetValue('Position'),
-            'step'      => $this->ReadPropertyInteger('DefaultStep'),
-            'actorType' => $this->ReadPropertyString('ActorType'),
-            'instanceID'=> $this->InstanceID,
+            'position'   => (int) $this->GetValue('Position'),
+            'step'       => $this->ReadPropertyInteger('DefaultStep'),
+            'actorType'  => $this->ReadPropertyString('ActorType'),
+            'instanceID' => $this->InstanceID,
         ];
 
         $this->UpdateVisualizationValue(json_encode($payload, JSON_THROW_ON_ERROR));
