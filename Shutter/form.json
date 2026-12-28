@@ -2,41 +2,44 @@
     "elements": [
         {
             "type": "Select",
-            "name": "Vendor",
-            "caption": "Hersteller / Aktor-Typ",
+            "name": "ActorType",
+            "caption": "Rollladenaktor",
             "options": [
-                { "caption": "Homematic / HmIP", "value": "homematic" },
-                { "caption": "Zigbee", "value": "zigbee" }
+                { "caption": "Homematic IP HmIP-BROLL-2", "value": "hmip_broll_2" },
+                { "caption": "Zigbee Iluminize 5128.10 (Z2M)", "value": "iluminize_5128_10" }
             ]
         },
         {
-            "type": "SelectVariable",
-            "name": "LevelVariableID",
-            "caption": "Homematic LEVEL-Variable (0.0–1.0)",
-            "visible": "Vendor === 'homematic'"
+            "type": "SelectInstance",
+            "name": "HmInstanceID",
+            "caption": "HmIP-BROLL-2 Kanal-Instanz",
+            "visible": "ActorType === 'hmip_broll_2'"
         },
         {
             "type": "SelectVariable",
-            "name": "HmStopVariableID",
-            "caption": "Homematic STOP-Variable (optional)",
-            "visible": "Vendor === 'homematic'"
+            "name": "HmLevelVariableID",
+            "caption": "HmIP LEVEL-Variable (optional, für Sync)",
+            "visible": "ActorType === 'hmip_broll_2'"
+        },
+        {
+            "type": "SelectInstance",
+            "name": "Z2MInstanceID",
+            "caption": "Iluminize 5128.10 Z2M-Instanz",
+            "visible": "ActorType === 'iluminize_5128_10'"
         },
         {
             "type": "SelectVariable",
-            "name": "ZigbeePositionVariableID",
-            "caption": "Zigbee Position-Variable (0–100)",
-            "visible": "Vendor === 'zigbee'"
+            "name": "Z2MPositionVariableID",
+            "caption": "Zigbee position-Variable (optional, für Sync)",
+            "visible": "ActorType === 'iluminize_5128_10'"
         },
         {
-            "type": "SelectVariable",
-            "name": "ZigbeeStateVariableID",
-            "caption": "Zigbee State-Variable (OPEN/CLOSE/STOP, optional)",
-            "visible": "Vendor === 'zigbee'"
-        },
-        {
-            "type": "SelectScript",
-            "name": "FallbackScriptID",
-            "caption": "Optionales Skript (z. B. MQTT/RPC-Fallback)"
+            "type": "NumberSpinner",
+            "name": "Z2MStopPosition",
+            "caption": "Z2M Stopp-Wert (Standard: 50)",
+            "minimum": 0,
+            "maximum": 100,
+            "visible": "ActorType === 'iluminize_5128_10'"
         },
         {
             "type": "NumberSpinner",
