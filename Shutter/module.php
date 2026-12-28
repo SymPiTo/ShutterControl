@@ -2,148 +2,164 @@
 
 declare(strict_types=1);
 
-enum ShutterVendor: string
+class ShutterControl extends IPSModuleStrict
 {
-    case Homematic = 'homematic';
-    case Zigbee = 'zigbee';
-}
+    public function Create(): void
+    {
+        parent::Create();
 
-// Innerhalb von ShutterControl (IPSModuleStrict):
+        $this->RegisterPropertyString('ActorType', 'hmip_broll_2');
+        $this->RegisterPropertyInteger('HmInstanceID', 0);
+        $this->RegisterPropertyInteger('HmLevelVariableID', 0);
+        $this->RegisterPropertyInteger('Z2MInstanceID', 0);
+        $this->RegisterPropertyInteger('Z2MPositionVariableID', 0);
+        $this->RegisterPropertyInteger('Z2MStopPosition', 50);
+        $this->RegisterPropertyInteger('DefaultStep', 25);
+        $this->RegisterPropertyBoolean('InvertPosition', false);
 
-private function GetActiveVendor(): ShutterVendor
-{
-    return ShutterVendor::tryFrom($this->ReadPropertyString('Vendor')) ?? ShutterVendor::Homematic;
-}
+        $this->RegisterVariableInteger('Position', $this->Translate('Position'), '~Intensity.100', 10);
+        $this->EnableAction('Position');
 
-private function GetTargetPositionVariableID(): int
-{
-    return match ($this->GetActiveVendor()) {
-        ShutterVendor::Homematic => $this->ReadPropertyInteger('LevelVariableID'),
-        ShutterVendor::Zigbee    => $this->ReadPropertyInteger('ZigbeePositionVariableID'),
-    };
-}
-
-private function SyncFromTargetVariable(int $VariableID): void
-{
-    if (!IPS_VariableExists($VariableID)) {
-        return;
+        $this->SetVisualizationType(1);
     }
 
-    $raw = GetValue($VariableID);
-    if (!is_numeric($raw)) {
-        return;
-    }
+    public function ApplyChanges(): void
+    {
+        parent::ApplyChanges();
 
-    $percent = match ($this->GetActiveVendor()) {
-        // Homematic LEVEL: 0.0 (zu) .. 1.0 (offen) -> 0..100 %
-        ShutterVendor::Homematic => (int) round(((float) $raw) * 100.0),
-        // Zigbee position: 0..100 %
-        ShutterVendor::Zigbee    => (int) round((float) $raw),
-    };
-
-    $percent = max(0, min(100, $percent));
-    if ($this->ReadPropertyBoolean('InvertPosition')) {
-        $percent = 100 - $percent;
-    }
-
-    $this->SetValue('Position', $percent);
-}
-
-private function DispatchMove(string $Direction): void
-{
-    $targetPercent = match ($Direction) {
-        'up'   => 100,
-        'down' => 0,
-        default => throw new InvalidArgumentException('Invalid direction: ' . $Direction),
-    };
-
-    $this->SetValue('Position', $targetPercent);
-
-    $vendor = $this->GetActiveVendor();
-    $actorValue = $this->ReadPropertyBoolean('InvertPosition') ? (100 - $targetPercent) : $targetPercent;
-
-    if ($vendor === ShutterVendor::Homematic) {
-        $this->SendHomematicPosition($actorValue);
-    } else {
-        $this->SendZigbeeCommand($Direction === 'up' ? 'OPEN' : 'CLOSE', $actorValue);
-    }
-
-    $this->UpdateVisualizationValue();
-}
-
-private function DispatchPosition(int $Percent): void
-{
-    $clamped = max(0, min(100, $Percent));
-    $this->SetValue('Position', $clamped);
-
-    $actorValue = $this->ReadPropertyBoolean('InvertPosition') ? (100 - $clamped) : $clamped;
-
-    if ($this->GetActiveVendor() === ShutterVendor::Homematic) {
-        $this->SendHomematicPosition($actorValue);
-    } else {
-        $this->SendZigbeePosition($actorValue);
-    }
-
-    $this->UpdateVisualizationValue();
-}
-
-private function DispatchStop(): void
-{
-    if ($this->GetActiveVendor() === ShutterVendor::Homematic) {
-        $stopVarID = $this->ReadPropertyInteger('HmStopVariableID');
-        if ($stopVarID > 0 && IPS_VariableExists($stopVarID)) {
-            RequestAction($stopVarID, true);
+        foreach ($this->GetReferenceList() as $referenceID) {
+            $this->UnregisterReference($referenceID);
         }
-        $this->RunFallbackScript('STOP', null);
-    } else {
-        $stateVarID = $this->ReadPropertyInteger('ZigbeeStateVariableID');
-        if ($stateVarID > 0 && IPS_VariableExists($stateVarID)) {
-            RequestAction($stateVarID, 'STOP');
+
+        $syncVarID = $this->GetSyncVariableID();
+        if ($syncVarID > 0 && IPS_VariableExists($syncVarID)) {
+            $this->RegisterReference($syncVarID);
+            $this->RegisterMessage($syncVarID, VM_UPDATE);
+            $this->SyncFromActorVariable($syncVarID);
         }
-        $this->RunFallbackScript('STOP', null);
+
+        $this->UpdateVisualizationValue();
     }
-}
 
-private function SendHomematicPosition(int $Percent): void
-{
-    $levelVarID = $this->ReadPropertyInteger('LevelVariableID');
-    $level = $Percent / 100.0; // 0.0 .. 1.0
-
-    if ($levelVarID > 0 && IPS_VariableExists($levelVarID)) {
-        RequestAction($levelVarID, $level);
+    public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
+    {
+        if ($Message === VM_UPDATE && $SenderID === $this->GetSyncVariableID()) {
+            $this->SyncFromActorVariable($SenderID);
+            $this->UpdateVisualizationValue();
+        }
     }
-    $this->RunFallbackScript('LEVEL', $level);
-}
 
-private function SendZigbeePosition(int $Percent): void
-{
-    $posVarID = $this->ReadPropertyInteger('ZigbeePositionVariableID');
-    if ($posVarID > 0 && IPS_VariableExists($posVarID)) {
-        RequestAction($posVarID, $Percent);
+    public function MoveUp(): void
+    {
+        $this->SetPosition(100);
     }
-    $this->RunFallbackScript('POSITION', $Percent);
-}
 
-private function SendZigbeeCommand(string $State, int $Percent): void
-{
-    $stateVarID = $this->ReadPropertyInteger('ZigbeeStateVariableID');
-    if ($stateVarID > 0 && IPS_VariableExists($stateVarID)) {
-        RequestAction($stateVarID, $State);
-    } else {
-        $this->SendZigbeePosition($Percent);
+    public function MoveDown(): void
+    {
+        $this->SetPosition(0);
     }
-    $this->RunFallbackScript($State, $Percent);
-}
 
-private function RunFallbackScript(string $Command, mixed $Value): void
-{
-    $scriptID = $this->ReadPropertyInteger('FallbackScriptID');
-    if ($scriptID > 0 && IPS_ScriptExists($scriptID)) {
-        IPS_RunScriptEx($scriptID, [
-            'SENDER'  => 'ShutterControl',
-            'VENDOR'  => $this->GetActiveVendor()->value,
-            'COMMAND' => $Command,
-            'VALUE'   => $Value,
-        ]);
+    public function Stop(): void
+    {
+        $actorType = $this->ReadPropertyString('ActorType');
+
+        if ($actorType === 'hmip_broll_2') {
+            $instanceID = $this->ReadPropertyInteger('HmInstanceID');
+            if ($instanceID > 0 && IPS_InstanceExists($instanceID) && function_exists('HM_WriteValueBoolean')) {
+                HM_WriteValueBoolean($instanceID, 'STOP', true);
+            }
+            return;
+        }
+
+        if ($actorType === 'iluminize_5128_10') {
+            $instanceID = $this->ReadPropertyInteger('Z2MInstanceID');
+            $stopPos = max(0, min(100, $this->ReadPropertyInteger('Z2MStopPosition')));
+            if ($instanceID > 0 && IPS_InstanceExists($instanceID) && function_exists('Z2M_WriteValueInteger')) {
+                Z2M_WriteValueInteger($instanceID, 'position', $stopPos);
+            }
+        }
+    }
+
+    public function SetPosition(int $Position): void
+    {
+        $position = max(0, min(100, $Position));
+        $this->SetValue('Position', $position);
+
+        $actorPosition = $this->ReadPropertyBoolean('InvertPosition') ? (100 - $position) : $position;
+        $actorType = $this->ReadPropertyString('ActorType');
+
+        if ($actorType === 'hmip_broll_2') {
+            $this->SendHmIPBroll2Position($actorPosition);
+        } elseif ($actorType === 'iluminize_5128_10') {
+            $this->SendIluminizePosition($actorPosition);
+        }
+
+        $this->UpdateVisualizationValue();
+    }
+
+    private function SendHmIPBroll2Position(int $Percent): void
+    {
+        $instanceID = $this->ReadPropertyInteger('HmInstanceID');
+        if ($instanceID <= 0 || !IPS_InstanceExists($instanceID)) {
+            return;
+        }
+
+        $level = max(0.0, min(1.0, $Percent / 100.0));
+
+        if (function_exists('HM_WriteValueFloat')) {
+            HM_WriteValueFloat($instanceID, 'LEVEL', $level);
+        }
+    }
+
+    private function SendIluminizePosition(int $Percent): void
+    {
+        $instanceID = $this->ReadPropertyInteger('Z2MInstanceID');
+        if ($instanceID <= 0 || !IPS_InstanceExists($instanceID)) {
+            return;
+        }
+
+        if (function_exists('Z2M_WriteValueInteger')) {
+            Z2M_WriteValueInteger($instanceID, 'position', $Percent);
+        }
+    }
+
+    private function GetSyncVariableID(): int
+    {
+        return match ($this->ReadPropertyString('ActorType')) {
+            'iluminize_5128_10' => $this->ReadPropertyInteger('Z2MPositionVariableID'),
+            default              => $this->ReadPropertyInteger('HmLevelVariableID'),
+        };
+    }
+
+    private function SyncFromActorVariable(int $VariableID): void
+    {
+        $raw = GetValue($VariableID);
+        if (!is_numeric($raw)) {
+            return;
+        }
+
+        $percent = match ($this->ReadPropertyString('ActorType')) {
+            'iluminize_5128_10' => (int) round((float) $raw),
+            default              => (int) round(((float) $raw) * 100.0),
+        };
+
+        $percent = max(0, min(100, $percent));
+        if ($this->ReadPropertyBoolean('InvertPosition')) {
+            $percent = 100 - $percent;
+        }
+
+        $this->SetValue('Position', $percent);
+    }
+
+    private function UpdateVisualizationValue(): void
+    {
+        $payload = [
+            'position'  => (int) $this->GetValue('Position'),
+            'step'      => $this->ReadPropertyInteger('DefaultStep'),
+            'actorType' => $this->ReadPropertyString('ActorType'),
+            'instanceID'=> $this->InstanceID,
+        ];
+
+        $this->UpdateVisualizationValue(json_encode($payload, JSON_THROW_ON_ERROR));
     }
 }
