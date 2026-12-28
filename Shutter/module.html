@@ -3,200 +3,399 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ShutterControl</title>
     <style>
         :root {
             --accent: var(--accent-color, #2b7de9);
             --on-accent: var(--on-accent-color, #ffffff);
-            --text: var(--content-color, #e6e8ec);
-            --card: var(--card-color, rgba(255, 255, 255, 0.06));
-            --muted: var(--disabled-color, rgba(230, 232, 236, 0.55));
+            --text: var(--content-color, #eef1f5);
+            --muted: var(--disabled-color, rgba(238, 241, 245, 0.6));
+            --card: var(--card-color, rgba(255, 255, 255, 0.07));
+            --border: rgba(255, 255, 255, 0.14);
             --font: var(--font-size, 14px);
+            --pos: 0; /* 0 = geschlossen, 100 = offen */
         }
 
         * {
             box-sizing: border-box;
         }
 
-        body {
+        html, body {
             margin: 0;
-            padding: calc(var(--margin-top, 8px) * 0.5) calc(var(--margin-side, 8px) * 0.5);
-            font-family: 'Poppins', system-ui, sans-serif;
-            font-size: var(--font);
-            color: var(--text);
+            padding: 0;
+            width: 100%;
+            height: 100%;
             background: transparent;
+            color: var(--text);
+            font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+            font-size: var(--font);
+            overflow: hidden;
             user-select: none;
+            -webkit-user-select: none;
         }
 
         .tile {
             display: grid;
             grid-template-columns: 1fr auto;
-            gap: 12px;
-            align-items: center;
+            grid-template-rows: 1fr auto;
+            gap: 10px;
+            width: 100%;
             height: 100%;
-            min-height: 150px;
+            padding: calc(var(--margin-top, 10px) * 0.6) calc(var(--margin-side, 10px) * 0.6);
         }
 
-        .shutter-stage {
+        /* Fenster & animierter Rollladen */
+        .window-frame {
             position: relative;
-            height: 132px;
-            border-radius: 10px;
-            background: var(--card);
-            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 12px;
+            background: linear-gradient(180deg, rgba(135, 195, 255, 0.22) 0%, rgba(255, 230, 175, 0.14) 100%);
+            border: 2px solid var(--border);
             overflow: hidden;
+            min-height: 128px;
+            cursor: ns-resize;
+            touch-action: none;
         }
 
-        .shutter-curtain {
+        /* Fensterscheibe mit subtilen Reflexionen */
+        .window-glass {
+            position: absolute;
+            inset: 0;
+            background:
+                linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, transparent 38%),
+                repeating-linear-gradient(
+                    90deg,
+                    transparent 0 calc(50% - 2px),
+                    rgba(255, 255, 255, 0.12) calc(50% - 2px) calc(50% + 2px),
+                    transparent calc(50% + 2px) 100%
+                );
+            pointer-events: none;
+        }
+
+        /* Rollladenkasten oben */
+        .shutter-box {
             position: absolute;
             top: 0;
             left: 0;
             right: 0;
-            height: 0%;
-            background: linear-gradient(
-                to bottom,
-                color-mix(in srgb, var(--accent) 45%, transparent),
-                color-mix(in srgb, var(--accent) 75%, transparent)
-            );
-            transition: height 220ms ease;
+            height: 16px;
+            background: rgba(20, 24, 32, 0.72);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+            z-index: 4;
+            pointer-events: none;
         }
 
-        .shutter-label {
-            position: relative;
+        /* Behang: Höhe wird per JS über --curtain-height (0..100%) animiert */
+        .curtain {
+            position: absolute;
+            top: 15px;
+            left: 0;
+            right: 0;
+            height: var(--curtain-height, 100%);
+            max-height: calc(100% - 15px);
+            background: repeating-linear-gradient(
+                to bottom,
+                color-mix(in srgb, var(--accent) 55%, #1d2533) 0px,
+                color-mix(in srgb, var(--accent) 72%, #111620) 7px,
+                rgba(0, 0, 0, 0.45) 8px,
+                rgba(0, 0, 0, 0.45) 10px
+            );
+            background-position: 0 var(--slat-offset, 0px);
+            box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+            transition: height 280ms cubic-bezier(0.22, 1, 0.36, 1), background-position 280ms linear;
             z-index: 2;
+            pointer-events: none;
+        }
+
+        .curtain.dragging {
+            transition: none;
+        }
+
+        /* Untere Endleiste des Behangs */
+        .curtain::after {
+            content: "";
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 7px;
+            background: rgba(245, 248, 252, 0.85);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        }
+
+        /* Positions-Overlay */
+        .hud {
+            position: relative;
+            z-index: 5;
             height: 100%;
+            padding: 20px 10px 10px;
             display: flex;
             flex-direction: column;
-            justify-content: center;
+            justify-content: space-between;
+            align-items: center;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .badge {
+            font-size: calc(var(--font) * 0.72);
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(15, 20, 28, 0.65);
+            color: var(--text);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+
+        .position-readout {
+            display: flex;
+            flex-direction: column;
             align-items: center;
             gap: 2px;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+            padding: 6px 12px;
+            border-radius: 10px;
+            background: rgba(15, 20, 28, 0.58);
+            backdrop-filter: blur(4px);
         }
 
         .position-value {
-            font-size: calc(var(--font) * 1.6);
+            font-size: calc(var(--font) * 1.65);
             font-weight: 700;
+            line-height: 1.05;
+            font-variant-numeric: tabular-nums;
         }
 
-        .hint {
-            font-size: calc(var(--font) * 0.8);
+        .position-state {
+            font-size: calc(var(--font) * 0.78);
             color: var(--muted);
         }
 
+        /* Bedienbuttons rechts */
         .controls {
             display: flex;
             flex-direction: column;
+            justify-content: space-between;
             gap: 6px;
         }
 
         button {
-            border: 0;
-            border-radius: 8px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
             padding: 8px 12px;
+            min-width: 68px;
             font: inherit;
             font-weight: 600;
-            cursor: pointer;
-            background: var(--card);
             color: var(--text);
+            background: var(--card);
+            cursor: pointer;
+            transition: transform 100ms ease, background 150ms ease;
+        }
+
+        button:active {
+            transform: scale(0.96);
         }
 
         button.primary {
             background: var(--accent);
             color: var(--on-accent);
+            border-color: transparent;
         }
 
+        button.stop {
+            background: rgba(217, 72, 72, 0.22);
+            border-color: rgba(255, 110, 110, 0.45);
+        }
+
+        /* Untere Slider-Leiste */
         .slider-row {
             grid-column: 1 / -1;
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 10px;
+        }
+
+        .slider-label {
+            font-size: calc(var(--font) * 0.8);
+            color: var(--muted);
+            min-width: 34px;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
         }
 
         input[type="range"] {
             flex: 1;
+            margin: 0;
             accent-color: var(--accent);
+            cursor: pointer;
         }
     </style>
 </head>
 <body>
     <div class="tile">
-        <div class="shutter-stage" onclick="cycleStep()">
-            <div id="curtain" class="shutter-curtain"></div>
-            <div class="shutter-label">
-                <div id="posText" class="position-value">0 %</div>
-                <div id="statusHint" class="hint">Bereit</div>
+        <div id="windowFrame" class="window-frame" title="Ziehen zum Positionieren oder klicken für Schrittweite">
+            <div class="shutter-box"></div>
+            <div class="window-glass"></div>
+            <div id="curtain" class="curtain"></div>
+
+            <div class="hud">
+                <span id="actorBadge" class="badge">HMIP-BROLL-2</span>
+                <div class="position-readout">
+                    <div id="posText" class="position-value">0 %</div>
+                    <div id="stateText" class="position-state">Geschlossen</div>
+                </div>
             </div>
         </div>
 
         <div class="controls">
-            <button class="primary" type="button" onclick="sendAction('up')">Auf</button>
-            <button type="button" onclick="sendAction('stop')">Stopp</button>
-            <button type="button" onclick="sendAction('down')">Ab</button>
+            <button class="primary" type="button" onclick="sendCommand('up')">Auf</button>
+            <button class="stop" type="button" onclick="sendCommand('stop')">Stopp</button>
+            <button type="button" onclick="sendCommand('down')">Ab</button>
         </div>
 
         <div class="slider-row">
-            <input id="slider" type="range" min="0" max="100" value="0" oninput="previewPosition(this.value)" onchange="sendPosition(this.value)" />
+            <span class="slider-label">0%</span>
+            <input id="slider" type="range" min="0" max="100" value="0"
+                   oninput="onSliderInput(this.value)"
+                   onchange="onSliderCommit(this.value)" />
+            <span class="slider-label">100%</span>
         </div>
     </div>
 
     <script>
-        let currentPosition = 0;
-        let stepSize = 25;
+        const windowFrame = document.getElementById('windowFrame');
+        const curtain = document.getElementById('curtain');
+        const posText = document.getElementById('posText');
+        const stateText = document.getElementById('stateText');
+        const actorBadge = document.getElementById('actorBadge');
+        const slider = document.getElementById('slider');
 
-        function render(position) {
-            const clamped = Math.max(0, Math.min(100, Number(position) || 0));
-            currentPosition = clamped;
+        let position = 0;       // 0 = geschlossen, 100 = offen
+        let stepSize = 25;
+        let isDragging = false;
+        let pointerMoved = false;
+
+        function clampPercent(val) {
+            const num = Number(val);
+            if (!Number.isFinite(num)) return 0;
+            return Math.max(0, Math.min(100, Math.round(num)));
+        }
+
+        function describePosition(pos) {
+            if (pos >= 98) return 'Offen';
+            if (pos <= 2) return 'Geschlossen';
+            return 'Behang ' + (100 - pos) + ' % zu';
+        }
+
+        function render(pos, dragging = false) {
+            position = clampPercent(pos);
 
             // 100 % = offen (Behang 0 %), 0 % = geschlossen (Behang 100 %)
-            const curtainHeight = 100 - clamped;
-            document.getElementById('curtain').style.height = curtainHeight + '%';
-            document.getElementById('posText').textContent = clamped + ' %';
-            document.getElementById('slider').value = clamped;
+            const curtainPercent = 100 - position;
+            curtain.classList.toggle('dragging', dragging);
+            curtain.style.setProperty('--curtain-height', curtainPercent + '%');
+            curtain.style.setProperty('--slat-offset', (curtainPercent * 0.4) + 'px');
+
+            posText.textContent = position + ' %';
+            stateText.textContent = describePosition(position);
+            slider.value = String(position);
         }
 
-        function previewPosition(value) {
-            render(value);
+        function formatActorLabel(actorType) {
+            if (actorType === 'iluminize_5128_10') return 'ILUMINIZE 5128.10';
+            if (actorType === 'hmip_broll_2') return 'HMIP-BROLL-2';
+            return 'SHUTTER';
         }
 
-        function sendPosition(value) {
-            const pos = Math.max(0, Math.min(100, Number(value) || 0));
-            render(pos);
-            postToSymcon({ type: 'setPosition', value: pos });
-        }
-
-        function sendAction(command) {
-            postToSymcon({ type: 'command', command });
-        }
-
-        function cycleStep() {
-            const next = currentPosition >= 100 ? 0 : Math.min(100, currentPosition + stepSize);
-            sendPosition(next);
-        }
-
-        function postToSymcon(payload) {
+        function sendPayload(payload) {
+            const serialized = JSON.stringify(payload);
             if (typeof window.symconSend === 'function') {
-                window.symconSend(JSON.stringify(payload));
+                window.symconSend(serialized);
             } else if (window.parent) {
-                window.parent.postMessage(JSON.stringify(payload), '*');
+                window.parent.postMessage(serialized, '*');
             }
         }
 
-        // Von IP-Symcon HTML-SDK aufgerufen (falls verfügbar)
+        function sendPosition(pos) {
+            const clamped = clampPercent(pos);
+            render(clamped, false);
+            sendPayload({ type: 'setPosition', value: clamped });
+        }
+
+        function sendCommand(command) {
+            if (command === 'up') {
+                render(100, false);
+            } else if (command === 'down') {
+                render(0, false);
+            }
+            sendPayload({ type: 'command', command });
+        }
+
+        function onSliderInput(value) {
+            render(value, true);
+        }
+
+        function onSliderCommit(value) {
+            sendPosition(value);
+        }
+
+        function positionFromPointerY(clientY) {
+            const rect = windowFrame.getBoundingClientRect();
+            const top = rect.top + 16;
+            const height = Math.max(1, rect.height - 16);
+            const ratio = Math.max(0, Math.min(1, (clientY - top) / height));
+            // Oben = 100 % offen, unten = 0 % geschlossen
+            return Math.round((1 - ratio) * 100);
+        }
+
+        windowFrame.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            isDragging = true;
+            pointerMoved = false;
+            windowFrame.setPointerCapture(e.pointerId);
+            render(positionFromPointerY(e.clientY), true);
+        });
+
+        windowFrame.addEventListener('pointermove', (e) => {
+            if (!isDragging) return;
+            pointerMoved = true;
+            render(positionFromPointerY(e.clientY), true);
+        });
+
+        windowFrame.addEventListener('pointerup', (e) => {
+            if (!isDragging) return;
+            isDragging = false;
+            if (windowFrame.hasPointerCapture(e.pointerId)) {
+                windowFrame.releasePointerCapture(e.pointerId);
+            }
+            if (!pointerMoved) {
+                const next = position >= 100 ? 0 : Math.min(100, position + stepSize);
+                sendPosition(next);
+            } else {
+                sendPosition(positionFromPointerY(e.clientY));
+            }
+        });
+
+        windowFrame.addEventListener('pointercancel', () => {
+            isDragging = false;
+            render(position, false);
+        });
+
         window.handleMessage = function (data) {
             try {
                 const msg = typeof data === 'string' ? JSON.parse(data) : data;
-                if (typeof msg.position === 'number') {
-                    render(msg.position);
-                }
+                if (!msg || typeof msg !== 'object') return;
+
                 if (typeof msg.step === 'number') {
-                    stepSize = msg.step;
+                    stepSize = Math.max(1, Math.min(50, msg.step));
                 }
-                const hint = document.getElementById('statusHint');
-                if (hint && msg.hasTarget === false) {
-                    hint.textContent = 'Keine Variable verknüpft';
-                } else if (hint) {
-                    hint.textContent = 'Aktiv';
+                if (typeof msg.actorType === 'string') {
+                    actorBadge.textContent = formatActorLabel(msg.actorType);
                 }
-            } catch (e) {
-                console.error('ShutterControl payload error:', e);
+                if (typeof msg.position === 'number' && !isDragging) {
+                    render(msg.position, false);
+                }
+            } catch (err) {
+                console.error('ShutterControl UI payload error:', err);
             }
         };
 
@@ -206,7 +405,7 @@
             }
         });
 
-        render(0);
+        render(0, false);
     </script>
 </body>
 </html>
