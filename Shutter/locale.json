@@ -1,1 +1,13 @@
-
+{
+    "translations": {
+        "de": {
+            "Shutter": "Rollladen",
+            "Open": "Auf",
+            "Stop": "Stopp",
+            "Close": "Ab",
+            "Position": "Position",
+            "Apply": "Setzen",
+            "No variable linked": "Keine Positionsvariable verknüpft"
+        }
+    }
+}
