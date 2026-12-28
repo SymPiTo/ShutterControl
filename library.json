@@ -2,11 +2,14 @@
     "id": "{148588B9-4BCC-D2E7-3A35-8326F572B099}",
     "author": "PiTo",
     "name": "ShutterControl",
-    "url": "https://github.com/SymPiTo/ShutterControl.git",
+    "url": "",
     "compatibility": {
         "version": "9.1"
     },
     "version": "1.0",
     "build": 0,
-    "date": 0
+    "date": 0,
+    "modules": [
+        "Shutter/module.json"
+    ]
 }
