@@ -158,6 +158,10 @@
             height: 100%;
         }
 
+        #slatsContainer {
+            will-change: transform;
+        }
+
         .controls {
             display: flex;
             flex-direction: column;
@@ -479,10 +483,6 @@
                     <clipPath id="curtainClip">
                         <rect id="curtainClipRect" x="31" y="34" width="298" height="154" />
                     </clipPath>
-
-                    <filter id="dropShadow" x="-10%" y="-10%" width="120%" height="135%">
-                        <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#000000" flood-opacity="0.45" />
-                    </filter>
                 </defs>
 
                 <rect x="0" y="0" width="360" height="220" fill="url(#wallGrad)" />
@@ -502,9 +502,10 @@
 
                     <rect x="26" y="34" width="308" height="154" fill="url(#glassGlare)" />
 
-                    <g id="curtainGroup" clip-path="url(#curtainClip)" filter="url(#dropShadow)">
+                    <g id="curtainGroup" clip-path="url(#curtainClip)">
                         <g id="slatsContainer"></g>
                         <g id="bottomBarGroup">
+                            <rect id="bottomShadow" x="31" y="187" width="298" height="5" fill="#000000" opacity="0.32" />
                             <rect id="bottomBar" x="31" y="178" width="298" height="10" rx="1.5" fill="url(#bottomBarGrad)" />
                             <rect id="bottomRubber" x="31" y="186" width="298" height="2.2" fill="#090d14" />
                             <rect x="31" y="178" width="8" height="10" fill="#1e293b" />
@@ -586,6 +587,7 @@
         const sceneSvg = document.getElementById('sceneSvg');
         const slatsContainer = document.getElementById('slatsContainer');
         const curtainClipRect = document.getElementById('curtainClipRect');
+        const bottomShadow = document.getElementById('bottomShadow');
         const bottomBar = document.getElementById('bottomBar');
         const bottomRubber = document.getElementById('bottomRubber');
         const lightCone = document.getElementById('lightCone');
@@ -613,8 +615,7 @@
 
         let position = 0;
         let animatedPosition = 0;
-        let rafId = null;
-        let motionRafId = null;
+        let activeRafId = null;
         let stepSize = 25;
         let isDragging = false;
         let pointerMoved = false;
@@ -624,6 +625,7 @@
         let currentSunriseOffset = 0;
         let currentSunsetOffset = 0;
         let currentSunPhase = '';
+        let lastScheduleKey = '';
 
         let pendingLocalCommand = null; // 'up' | 'down' | null
         let pendingTimeoutId = null;
@@ -633,9 +635,16 @@
             direction: 'none',
             startPos: 0,
             targetPos: 0,
-            runtimeSec: 35,
+            runtimeSec: 25,
             startedAtMs: 0
         };
+
+        function cancelActiveRaf() {
+            if (activeRafId !== null) {
+                cancelAnimationFrame(activeRafId);
+                activeRafId = null;
+            }
+        }
 
         function setPendingLocalCommand(cmd) {
             pendingLocalCommand = cmd;
@@ -711,8 +720,11 @@
             slatsContainer.setAttribute('transform', `translate(0, ${-slatShift.toFixed(2)})`);
 
             const barY = OPENING_TOP + Math.max(0, totalHeight - BAR_HEIGHT);
-            bottomBar.setAttribute('y', String(barY.toFixed(2)));
-            bottomRubber.setAttribute('y', String((barY + BAR_HEIGHT - 2.2).toFixed(2)));
+            bottomBar.setAttribute('y', barY.toFixed(2));
+            bottomRubber.setAttribute('y', (barY + BAR_HEIGHT - 2.2).toFixed(2));
+            if (bottomShadow) {
+                bottomShadow.setAttribute('y', (barY + BAR_HEIGHT - 1).toFixed(2));
+            }
 
             const lightOpacity = 0.08 + (pos / 100) * 0.65;
             lightCone.setAttribute('opacity', lightOpacity.toFixed(2));
@@ -730,10 +742,7 @@
         }
 
         function animateTo(targetPos, instant = false) {
-            if (rafId !== null) {
-                cancelAnimationFrame(rafId);
-                rafId = null;
-            }
+            cancelActiveRaf();
             if (instant) {
                 animatedPosition = targetPos;
                 drawCurtain(animatedPosition);
@@ -745,14 +754,14 @@
                 if (Math.abs(diff) < 0.35) {
                     animatedPosition = targetPos;
                     drawCurtain(animatedPosition);
-                    rafId = null;
+                    activeRafId = null;
                     return;
                 }
                 animatedPosition += diff * 0.25;
                 drawCurtain(animatedPosition);
-                rafId = requestAnimationFrame(step);
+                activeRafId = requestAnimationFrame(step);
             };
-            rafId = requestAnimationFrame(step);
+            activeRafId = requestAnimationFrame(step);
         }
 
         function render(pos, instant = false) {
@@ -763,10 +772,16 @@
         function stopMotionLoop() {
             motionState.active = false;
             motionState.direction = 'none';
-            if (motionRafId !== null) {
-                cancelAnimationFrame(motionRafId);
-                motionRafId = null;
+            cancelActiveRaf();
+        }
+
+        function calcMotionPosition(nowMs) {
+            const elapsedSec = Math.max(0, (nowMs - motionState.startedAtMs) / 1000);
+            const delta = (elapsedSec / motionState.runtimeSec) * 100;
+            if (motionState.direction === 'up') {
+                return Math.min(motionState.targetPos, motionState.startPos + delta);
             }
+            return Math.max(motionState.targetPos, motionState.startPos - delta);
         }
 
         function startMotionLoop(startPos, direction, targetPos, runtimeSec) {
@@ -790,20 +805,11 @@
 
             const tick = (now) => {
                 if (!motionState.active || isDragging) {
-                    motionRafId = null;
+                    activeRafId = null;
                     return;
                 }
 
-                const elapsedSec = Math.max(0, (now - motionState.startedAtMs) / 1000);
-                const delta = (elapsedSec / motionState.runtimeSec) * 100;
-
-                let calcPos;
-                if (motionState.direction === 'up') {
-                    calcPos = Math.min(motionState.targetPos, motionState.startPos + delta);
-                } else {
-                    calcPos = Math.max(motionState.targetPos, motionState.startPos - delta);
-                }
-
+                const calcPos = calcMotionPosition(now);
                 setLabelsAndSlider(calcPos);
                 animatedPosition = calcPos;
                 drawCurtain(calcPos);
@@ -817,10 +823,10 @@
                     return;
                 }
 
-                motionRafId = requestAnimationFrame(tick);
+                activeRafId = requestAnimationFrame(tick);
             };
 
-            motionRafId = requestAnimationFrame(tick);
+            activeRafId = requestAnimationFrame(tick);
         }
 
         function formatOffsetLabel(offset) {
@@ -973,6 +979,12 @@
 
         function renderScheduleGroups(groups) {
             if (!scheduleGroupsWrap) return;
+            const nextKey = JSON.stringify(groups ?? []);
+            if (nextKey === lastScheduleKey) {
+                return;
+            }
+            lastScheduleKey = nextKey;
+
             if (!Array.isArray(groups) || groups.length === 0) {
                 scheduleGroupsWrap.innerHTML = '';
                 return;
@@ -1047,6 +1059,15 @@
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && scheduleOverlay?.classList.contains('open')) {
                 closeScheduleOverlay();
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && motionState.active && !isDragging) {
+                const calcPos = calcMotionPosition(performance.now());
+                setLabelsAndSlider(calcPos);
+                animatedPosition = calcPos;
+                drawCurtain(calcPos);
             }
         });
 

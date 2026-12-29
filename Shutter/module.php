@@ -5,6 +5,10 @@ declare(strict_types=1);
 class ShutterControl extends IPSModuleStrict
 {
     private const SCHEDULE_IDENT = 'AutoSchedule';
+    private const BUTTON_DEBOUNCE_SEC = 0.25;
+
+    /** @var array<string, mixed>|null */
+    private ?array $cachedContext = null;
 
     public function Create(): void
     {
@@ -51,8 +55,9 @@ class ShutterControl extends IPSModuleStrict
         $this->RegisterAttributeInteger('MoveTargetPos', 0);
         $this->RegisterAttributeFloat('MoveStartedAtMicro', 0.0);
         $this->RegisterAttributeBoolean('IgnoreNextStopEcho', false);
-        $this->RegisterAttributeInteger('LastButtonHandledAt', 0);
+        $this->RegisterAttributeFloat('LastButtonHandledAtMicro', 0.0);
         $this->RegisterAttributeFloat('LastStopMicro', 0.0);
+        $this->RegisterAttributeString('CachedScheduleJson', '');
 
         $this->RegisterVariableInteger('Position', $this->Translate('Position'), '~Shutter', 1);
         $this->EnableAction('Position');
@@ -67,6 +72,7 @@ class ShutterControl extends IPSModuleStrict
     public function ApplyChanges(): void
     {
         parent::ApplyChanges();
+        $this->cachedContext = null;
 
         $this->SetVisualizationType($this->ReadAttributeInteger('VisualizationType'));
 
@@ -110,7 +116,8 @@ class ShutterControl extends IPSModuleStrict
         }
 
         $this->UpdateAutomationStates();
-        $this->PushVisualizationState();
+        $this->RefreshScheduleCache($eventID);
+        $this->PushVisualizationState(true);
     }
 
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
@@ -119,18 +126,21 @@ class ShutterControl extends IPSModuleStrict
             return;
         }
 
+        $this->cachedContext = null;
+
         $buttonUpVarID = $this->ReadPropertyInteger('ButtonUpVarID');
         $buttonDownVarID = $this->ReadPropertyInteger('ButtonDownVarID');
 
         if (($buttonUpVarID > 0 && $SenderID === $buttonUpVarID) || ($buttonDownVarID > 0 && $SenderID === $buttonDownVarID)) {
             $this->HandleButtonVariableUpdate($SenderID, $Data);
+            return;
         }
 
         $syncVarID = $this->GetSyncVariableID();
         if ($syncVarID > 0 && $SenderID === $syncVarID) {
             $changed = $this->SyncFromActorVariable($syncVarID, false);
             if ($changed) {
-                $this->PushVisualizationState();
+                $this->PushVisualizationState(false);
             }
             return;
         }
@@ -145,12 +155,15 @@ class ShutterControl extends IPSModuleStrict
                 $this->SyncAutoModeVariable('schedule');
                 $this->UpdateSunTimerState();
             }
-            $this->PushVisualizationState();
+            $this->RefreshScheduleCache($eventID);
+            $this->PushVisualizationState(true);
         }
     }
 
     public function UpdateMotion(): void
     {
+        $this->cachedContext = null;
+
         if (!$this->ReadAttributeBoolean('Moving')) {
             $this->SetTimerInterval('MotionTimer', 0);
             return;
@@ -162,19 +175,17 @@ class ShutterControl extends IPSModuleStrict
 
         $reached = ($dir === 'up' && $calcPos >= $target) || ($dir === 'down' && $calcPos <= $target);
         if ($reached) {
-            $isZigbeeCalc = $this->ReadPropertyString('ActorType') === 'iluminize_5128_10'
-                && $this->ReadPropertyBoolean('Z2MUseCalculatedPosition');
-
+            $ctx = $this->GetActorContext();
             $this->SetValue('Position', $target);
             $this->SetMoving(false, 'none');
             $this->SetTimerInterval('MotionTimer', 0);
 
-            if ($isZigbeeCalc && $target > 0 && $target < 100) {
+            if ($ctx['isZigbeeCalc'] && $target > 0 && $target < 100) {
                 $this->Stop();
                 return;
             }
 
-            $this->PushVisualizationState();
+            $this->PushVisualizationState(false);
             return;
         }
 
@@ -196,6 +207,7 @@ class ShutterControl extends IPSModuleStrict
 
     public function RequestAction(string $Ident, mixed $Value): void
     {
+        $this->cachedContext = null;
         $this->SendDebug('RequestAction', $Ident . ' = ' . json_encode($Value), 0);
 
         switch ($Ident) {
@@ -240,7 +252,7 @@ class ShutterControl extends IPSModuleStrict
                 return;
 
             case 'Sync':
-                $this->RefreshActorPosition(true);
+                $this->RefreshActorPosition(true, true);
                 return;
 
             default:
@@ -253,7 +265,7 @@ class ShutterControl extends IPSModuleStrict
         $this->WriteAttributeBoolean('AutoEnabled', $Enabled);
         $this->UpdateAutomationStates();
         $this->SendDebug('Auto', 'Automatik ' . ($Enabled ? 'aktiviert' : 'deaktiviert'), 0);
-        $this->PushVisualizationState();
+        $this->PushVisualizationState(false);
     }
 
     public function SetAutoMode(string $Mode): void
@@ -263,95 +275,12 @@ class ShutterControl extends IPSModuleStrict
         $this->SyncAutoModeVariable($normalized);
         $this->UpdateAutomationStates();
         $this->SendDebug('Auto', 'Automatik-Modus -> ' . $normalized, 0);
-        $this->PushVisualizationState();
-    }
-
-    private function NormalizeAutoMode(string $Mode): string
-    {
-        $clean = strtolower(trim($Mode));
-        if ($clean === '1' || $clean === 'sun') {
-            return 'sun';
-        }
-        return 'schedule';
-    }
-
-    private function AutoModeToInt(string $Mode): int
-    {
-        return $this->NormalizeAutoMode($Mode) === 'sun' ? 1 : 0;
-    }
-
-    private function EnsureAutoModeProfileAndVariable(string $Mode): void
-    {
-        $varID = @$this->GetIDForIdent('AutoMode');
-        if (!is_int($varID) || $varID <= 0 || !IPS_VariableExists($varID)) {
-            return;
-        }
-
-        $profileName = 'SHC.AutoMode.' . $this->InstanceID;
-        if (!IPS_VariableProfileExists($profileName)) {
-            IPS_CreateVariableProfile($profileName, VARIABLETYPE_INTEGER);
-        }
-        IPS_SetVariableProfileAssociation($profileName, 0, $this->Translate('Wochenplan'), '', -1);
-        IPS_SetVariableProfileAssociation($profileName, 1, $this->Translate('Sonnenstand'), '', -1);
-
-        if (IPS_GetVariable($varID)['VariableCustomProfile'] !== $profileName) {
-            IPS_SetVariableCustomProfile($varID, $profileName);
-        }
-
-        $this->SyncAutoModeVariable($Mode);
-    }
-
-    private function SyncAutoModeVariable(string $Mode): void
-    {
-        $varID = @$this->GetIDForIdent('AutoMode');
-        if (!is_int($varID) || $varID <= 0 || !IPS_VariableExists($varID)) {
-            return;
-        }
-
-        $targetValue = $this->AutoModeToInt($Mode);
-        if ((int) GetValue($varID) !== $targetValue) {
-            $this->SetValue('AutoMode', $targetValue);
-        }
-    }
-
-    private function UpdateAutomationStates(): void
-    {
-        $enabled = $this->IsAutoEnabled();
-        $mode = $this->GetAutoMode();
-
-        $eventID = $this->EnsureScheduleEvent();
-        if ($eventID > 0 && IPS_EventExists($eventID)) {
-            IPS_SetEventActive($eventID, $enabled && $mode === 'schedule');
-        }
-
-        $this->UpdateSunTimerState();
-    }
-
-    private function IsAutoEnabled(): bool
-    {
-        return $this->ReadAttributeBoolean('AutoEnabled');
-    }
-
-    private function GetAutoMode(): string
-    {
-        return $this->NormalizeAutoMode($this->ReadAttributeString('AutoMode'));
-    }
-
-    private function UpdateSunTimerState(): void
-    {
-        $sunActive = $this->IsSunModeActive($this->ReadPropertyString('SunMode'));
-        $shouldRun = $sunActive && $this->IsAutoEnabled() && ($this->GetAutoMode() === 'sun');
-
-        $this->SetTimerInterval('SunTimer', $shouldRun ? 60 * 1000 : 0);
-        $this->SendDebug(
-            'Sun',
-            'SunTimer ' . ($shouldRun ? 'aktiv (60s, Modus Sonne)' : 'aus'),
-            0
-        );
+        $this->PushVisualizationState(false);
     }
 
     public function CheckSunSchedule(): void
     {
+        $this->cachedContext = null;
         $mode = $this->ReadPropertyString('SunMode');
         if (!$this->IsSunModeActive($mode) || !$this->IsAutoEnabled() || $this->GetAutoMode() !== 'sun') {
             $this->SetTimerInterval('SunTimer', 0);
@@ -447,28 +376,31 @@ class ShutterControl extends IPSModuleStrict
         }
 
         if ($phaseChanged) {
-            $this->PushVisualizationState();
+            $this->PushVisualizationState(false);
         }
     }
 
     public function MoveUp(): void
     {
+        $this->cachedContext = null;
         $this->BeginMotion(100, 'up');
-        $this->PushVisualizationState();
+        $this->PushVisualizationState(false);
         $this->DispatchPositionToActor(100, false);
     }
 
     public function MoveDown(): void
     {
+        $this->cachedContext = null;
         $this->BeginMotion(0, 'down');
-        $this->PushVisualizationState();
+        $this->PushVisualizationState(false);
         $this->DispatchPositionToActor(0, false);
     }
 
     public function Stop(): void
     {
-        $isZigbee = $this->ReadPropertyString('ActorType') === 'iluminize_5128_10';
-        $useCalc = $isZigbee && $this->ReadPropertyBoolean('Z2MUseCalculatedPosition');
+        $ctx = $this->GetActorContext();
+        $isZigbee = $ctx['isZigbee'];
+        $useCalc = $ctx['isZigbeeCalc'];
 
         $stoppedPos = $useCalc
             ? (int) round(max(0.0, min(100.0, $this->CalculateCurrentPosition())))
@@ -483,7 +415,7 @@ class ShutterControl extends IPSModuleStrict
             $this->SetValue('Position', $stoppedPos);
         }
 
-        $this->PushVisualizationState();
+        $this->PushVisualizationState(false);
 
         if ($isZigbee) {
             $instanceID = $this->ReadPropertyInteger('Z2MInstanceID');
@@ -499,24 +431,24 @@ class ShutterControl extends IPSModuleStrict
                 $ok = HM_WriteValueBoolean($instanceID, 'STOP', true);
                 $this->SendDebug('HmIP Stop', 'STOP=true -> ' . ($ok ? 'OK' : 'FAIL'), 0);
             }
-            $this->RefreshActorPosition(false);
+            $this->RefreshActorPosition(false, false);
         }
     }
 
     public function SetPosition(int $Percent): void
     {
+        $this->cachedContext = null;
+        $ctx = $this->GetActorContext();
+
         $clamped = max(0, min(100, $Percent));
         $current = (int) round(max(0.0, min(100.0, $this->CalculateCurrentPosition())));
-
-        $isZigbeeCalc = $this->ReadPropertyString('ActorType') === 'iluminize_5128_10'
-            && $this->ReadPropertyBoolean('Z2MUseCalculatedPosition');
 
         if ($clamped === $current) {
             $this->SetMoving(false, 'none');
             $this->SetTimerInterval('MotionTimer', 0);
             $this->SetValue('Position', $clamped);
-            $this->PushVisualizationState();
-            if ($isZigbeeCalc) {
+            $this->PushVisualizationState(false);
+            if ($ctx['isZigbeeCalc']) {
                 $this->Stop();
             }
             return;
@@ -524,14 +456,122 @@ class ShutterControl extends IPSModuleStrict
 
         $dir = $clamped > $current ? 'up' : 'down';
         $this->BeginMotion($clamped, $dir);
-        $this->PushVisualizationState();
+        $this->PushVisualizationState(false);
 
-        if ($isZigbeeCalc) {
+        if ($ctx['isZigbeeCalc']) {
             $this->DispatchPositionToActor($dir === 'up' ? 100 : 0, false);
             return;
         }
 
         $this->DispatchPositionToActor($clamped, false);
+    }
+
+    /**
+     * @return array{actorType: string, isZigbee: bool, isZigbeeCalc: bool, invert: bool}
+     */
+    private function GetActorContext(): array
+    {
+        if ($this->cachedContext !== null) {
+            return $this->cachedContext;
+        }
+
+        $actorType = $this->ReadPropertyString('ActorType');
+        $isZigbee = $actorType === 'iluminize_5128_10';
+        $isZigbeeCalc = $isZigbee && $this->ReadPropertyBoolean('Z2MUseCalculatedPosition');
+        $invert = $this->ReadPropertyBoolean('InvertPosition');
+
+        $this->cachedContext = [
+            'actorType'    => $actorType,
+            'isZigbee'     => $isZigbee,
+            'isZigbeeCalc' => $isZigbeeCalc,
+            'invert'       => $invert,
+        ];
+
+        return $this->cachedContext;
+    }
+
+    private function NormalizeAutoMode(string $Mode): string
+    {
+        $clean = strtolower(trim($Mode));
+        if ($clean === '1' || $clean === 'sun') {
+            return 'sun';
+        }
+        return 'schedule';
+    }
+
+    private function AutoModeToInt(string $Mode): int
+    {
+        return $this->NormalizeAutoMode($Mode) === 'sun' ? 1 : 0;
+    }
+
+    private function EnsureAutoModeProfileAndVariable(string $Mode): void
+    {
+        $varID = @$this->GetIDForIdent('AutoMode');
+        if (!is_int($varID) || $varID <= 0 || !IPS_VariableExists($varID)) {
+            return;
+        }
+
+        $profileName = 'SHC.AutoMode.' . $this->InstanceID;
+        if (!IPS_VariableProfileExists($profileName)) {
+            IPS_CreateVariableProfile($profileName, VARIABLETYPE_INTEGER);
+        }
+        IPS_SetVariableProfileAssociation($profileName, 0, $this->Translate('Wochenplan'), '', -1);
+        IPS_SetVariableProfileAssociation($profileName, 1, $this->Translate('Sonnenstand'), '', -1);
+
+        if (IPS_GetVariable($varID)['VariableCustomProfile'] !== $profileName) {
+            IPS_SetVariableCustomProfile($varID, $profileName);
+        }
+
+        $this->SyncAutoModeVariable($Mode);
+    }
+
+    private function SyncAutoModeVariable(string $Mode): void
+    {
+        $varID = @$this->GetIDForIdent('AutoMode');
+        if (!is_int($varID) || $varID <= 0 || !IPS_VariableExists($varID)) {
+            return;
+        }
+
+        $targetValue = $this->AutoModeToInt($Mode);
+        if ((int) GetValue($varID) !== $targetValue) {
+            $this->SetValue('AutoMode', $targetValue);
+        }
+    }
+
+    private function UpdateAutomationStates(): void
+    {
+        $enabled = $this->IsAutoEnabled();
+        $mode = $this->GetAutoMode();
+
+        $eventID = $this->EnsureScheduleEvent();
+        if ($eventID > 0 && IPS_EventExists($eventID)) {
+            IPS_SetEventActive($eventID, $enabled && $mode === 'schedule');
+        }
+
+        $this->UpdateSunTimerState();
+    }
+
+    private function IsAutoEnabled(): bool
+    {
+        return $this->ReadAttributeBoolean('AutoEnabled');
+    }
+
+    private function GetAutoMode(): string
+    {
+        return $this->NormalizeAutoMode($this->ReadAttributeString('AutoMode'));
+    }
+
+    private function UpdateSunTimerState(): void
+    {
+        $sunActive = $this->IsSunModeActive($this->ReadPropertyString('SunMode'));
+        $shouldRun = $sunActive && $this->IsAutoEnabled() && ($this->GetAutoMode() === 'sun');
+
+        $this->SetTimerInterval('SunTimer', $shouldRun ? 60 * 1000 : 0);
+        $this->SendDebug(
+            'Sun',
+            'SunTimer ' . ($shouldRun ? 'aktiv (60s, Modus Sonne)' : 'aus'),
+            0
+        );
     }
 
     private function BeginMotion(int $TargetPercent, string $Direction): void
@@ -613,16 +653,15 @@ class ShutterControl extends IPSModuleStrict
 
     private function DispatchPositionToActor(int $Percent, bool $SetVarImmediately): void
     {
-        $isZigbee = $this->ReadPropertyString('ActorType') === 'iluminize_5128_10';
-        $useCalc = $isZigbee && $this->ReadPropertyBoolean('Z2MUseCalculatedPosition');
+        $ctx = $this->GetActorContext();
 
-        if ($SetVarImmediately || !$useCalc) {
+        if ($SetVarImmediately || !$ctx['isZigbeeCalc']) {
             $this->SetValue('Position', $Percent);
         }
 
-        $actorPercent = $this->ReadPropertyBoolean('InvertPosition') ? (100 - $Percent) : $Percent;
+        $actorPercent = $ctx['invert'] ? (100 - $Percent) : $Percent;
 
-        if ($isZigbee) {
+        if ($ctx['isZigbee']) {
             $this->SendIluminizePosition($actorPercent);
         } else {
             $this->SendHmIPBroll2Position($actorPercent);
@@ -687,13 +726,13 @@ class ShutterControl extends IPSModuleStrict
             return;
         }
 
-        $now = time();
-        $lastHandled = $this->ReadAttributeInteger('LastButtonHandledAt');
-        if (($now - $lastHandled) <= 0) {
-            $this->SendDebug('Button', sprintf('Debounce ignoriert %s (%s)', $value, $direction), 0);
+        $now = microtime(true);
+        $lastHandled = $this->ReadAttributeFloat('LastButtonHandledAtMicro');
+        if (($now - $lastHandled) < self::BUTTON_DEBOUNCE_SEC) {
+            $this->SendDebug('Button', sprintf('Debounce (%.0fms) ignoriert %s (%s)', ($now - $lastHandled) * 1000, $value, $direction), 0);
             return;
         }
-        $this->WriteAttributeInteger('LastButtonHandledAt', $now);
+        $this->WriteAttributeFloat('LastButtonHandledAtMicro', $now);
 
         $this->SendDebug('Button', sprintf('VarID=%d Wert=%s -> %s', $SenderID, $value, strtoupper($direction)), 0);
 
@@ -813,6 +852,12 @@ class ShutterControl extends IPSModuleStrict
         return $eventID;
     }
 
+    private function RefreshScheduleCache(int $EventID): void
+    {
+        $summary = $this->BuildScheduleSummary($EventID);
+        $this->WriteAttributeString('CachedScheduleJson', json_encode($summary, JSON_THROW_ON_ERROR));
+    }
+
     private function BuildScheduleSummary(int $EventID): array
     {
         if ($EventID <= 0 || !IPS_EventExists($EventID)) {
@@ -856,7 +901,7 @@ class ShutterControl extends IPSModuleStrict
         return $groups;
     }
 
-    private function RefreshActorPosition(bool $ForcePush = true): int
+    private function RefreshActorPosition(bool $ForcePush = true, bool $IncludeSchedule = false): int
     {
         $syncVarID = $this->GetSyncVariableID();
         $changed = false;
@@ -866,7 +911,7 @@ class ShutterControl extends IPSModuleStrict
 
         $current = (int) $this->GetValue('Position');
         if ($ForcePush || $changed) {
-            $this->PushVisualizationState();
+            $this->PushVisualizationState($IncludeSchedule);
         }
         return $current;
     }
@@ -933,8 +978,8 @@ class ShutterControl extends IPSModuleStrict
 
     private function GetSyncVariableID(): int
     {
-        $actorType = $this->ReadPropertyString('ActorType');
-        if ($actorType === 'iluminize_5128_10') {
+        $ctx = $this->GetActorContext();
+        if ($ctx['isZigbee']) {
             $varID = $this->ReadPropertyInteger('Z2MPositionVariableID');
             if ($varID > 0 && IPS_VariableExists($varID)) {
                 return $varID;
@@ -966,17 +1011,17 @@ class ShutterControl extends IPSModuleStrict
             return false;
         }
 
+        $ctx = $this->GetActorContext();
         $raw = GetValue($VarID);
-        $isZigbee = $this->ReadPropertyString('ActorType') === 'iluminize_5128_10';
-        if (!$isZigbee && (is_float($raw) || (is_numeric($raw) && (float) $raw <= 1.0))) {
+        if (!$ctx['isZigbee'] && (is_float($raw) || (is_numeric($raw) && (float) $raw <= 1.0))) {
             $actorPercent = (int) round(max(0.0, min(1.0, (float) $raw)) * 100);
         } else {
             $actorPercent = (int) round(max(0.0, min(100.0, (float) $raw)));
         }
 
-        $uiPercent = $this->ReadPropertyBoolean('InvertPosition') ? (100 - $actorPercent) : $actorPercent;
+        $uiPercent = $ctx['invert'] ? (100 - $actorPercent) : $actorPercent;
 
-        if ($isZigbee && $this->ReadPropertyBoolean('Z2MUseCalculatedPosition')) {
+        if ($ctx['isZigbeeCalc']) {
             $stopValue = $this->ReadPropertyInteger('Z2MStopPosition');
 
             if ($actorPercent === $stopValue) {
@@ -1028,47 +1073,52 @@ class ShutterControl extends IPSModuleStrict
         return $changed;
     }
 
-    private function BuildVisualizationPayload(): string
+    private function BuildVisualizationPayload(bool $IncludeSchedule = false): string
     {
-        $eventID = @IPS_GetObjectIDByIdent(self::SCHEDULE_IDENT, $this->InstanceID) ?: 0;
-        $autoEnabled = $this->IsAutoEnabled();
-        $autoMode = $this->GetAutoMode();
-
-        $isZigbee = $this->ReadPropertyString('ActorType') === 'iluminize_5128_10';
+        $ctx = $this->GetActorContext();
         $moving = $this->ReadAttributeBoolean('Moving');
         $direction = $this->ReadAttributeString('MoveDirection');
 
         $payload = [
-            'position'       => (int) $this->GetValue('Position'),
-            'moving'         => $moving,
-            'moveDirection'  => $direction,
-            'moveTargetPos'  => $moving ? $this->ReadAttributeInteger('MoveTargetPos') : null,
-            'runtimeSec'     => $isZigbee
+            'position'      => (int) $this->GetValue('Position'),
+            'moving'        => $moving,
+            'moveDirection' => $direction,
+            'moveTargetPos' => $moving ? $this->ReadAttributeInteger('MoveTargetPos') : null,
+            'runtimeSec'    => $ctx['isZigbee']
                 ? ($direction === 'down'
                     ? max(1, $this->ReadPropertyInteger('Z2MRuntimeDownSec'))
                     : max(1, $this->ReadPropertyInteger('Z2MRuntimeUpSec')))
                 : null,
-            'step'           => max(1, min(50, $this->ReadPropertyInteger('DefaultStep'))),
-            'actorType'      => $this->ReadPropertyString('ActorType'),
-            'instanceID'     => $this->InstanceID,
-            'instanceName'   => IPS_GetName($this->InstanceID),
-            'autoEnabled'    => $autoEnabled,
-            'autoMode'       => $autoMode,
-            'scheduleID'     => $eventID,
-            'scheduleGroups' => $this->BuildScheduleSummary($eventID),
-            'sunMode'        => $this->ReadPropertyString('SunMode'),
-            'sunPhase'       => $this->ReadAttributeString('LastSunPhase'),
-            'sunriseOffset'  => $this->ReadPropertyInteger('SunriseOffsetMinutes'),
-            'sunsetOffset'   => $this->ReadPropertyInteger('SunsetOffsetMinutes'),
+            'step'          => max(1, min(50, $this->ReadPropertyInteger('DefaultStep'))),
+            'actorType'     => $ctx['actorType'],
+            'instanceID'    => $this->InstanceID,
+            'instanceName'  => IPS_GetName($this->InstanceID),
+            'autoEnabled'   => $this->IsAutoEnabled(),
+            'autoMode'      => $this->GetAutoMode(),
+            'sunMode'       => $this->ReadPropertyString('SunMode'),
+            'sunPhase'      => $this->ReadAttributeString('LastSunPhase'),
+            'sunriseOffset' => $this->ReadPropertyInteger('SunriseOffsetMinutes'),
+            'sunsetOffset'  => $this->ReadPropertyInteger('SunsetOffsetMinutes'),
         ];
+
+        if ($IncludeSchedule) {
+            $eventID = @IPS_GetObjectIDByIdent(self::SCHEDULE_IDENT, $this->InstanceID) ?: 0;
+            $cachedJson = $this->ReadAttributeString('CachedScheduleJson');
+            if ($cachedJson === '' && $eventID > 0) {
+                $this->RefreshScheduleCache($eventID);
+                $cachedJson = $this->ReadAttributeString('CachedScheduleJson');
+            }
+            $payload['scheduleID'] = $eventID;
+            $payload['scheduleGroups'] = $cachedJson !== '' ? json_decode($cachedJson, true) : [];
+        }
 
         return json_encode($payload, JSON_THROW_ON_ERROR);
     }
 
-    private function PushVisualizationState(): void
+    private function PushVisualizationState(bool $IncludeSchedule = false): void
     {
         try {
-            $this->UpdateVisualizationValue($this->BuildVisualizationPayload());
+            $this->UpdateVisualizationValue($this->BuildVisualizationPayload($IncludeSchedule));
         } catch (Throwable $e) {
             $this->SendDebug('Visu', 'UpdateVisualizationValue fehlgeschlagen: ' . $e->getMessage(), 0);
         }
