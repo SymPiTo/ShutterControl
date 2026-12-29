@@ -9,5 +9,6 @@
     "parentRequirements": [],
     "childRequirements": [],
     "implemented": [],
-    "prefix": "SHC"
+    "prefix": "SHC",
+    "url": "https://github.com/SymPiTo/ShutterControl"
 }

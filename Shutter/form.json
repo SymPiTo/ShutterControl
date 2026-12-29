@@ -12,13 +12,13 @@
         {
             "type": "SelectInstance",
             "name": "HmInstanceID",
-            "caption": "HmIP-BROLL-2 Kanal-Instanz",
+            "caption": "HmIP-BROLL-2 Kanal 4 -Instanz",
             "visible": "ActorType === 'hmip_broll_2'"
         },
         {
             "type": "SelectVariable",
             "name": "HmLevelVariableID",
-            "caption": "HmIP LEVEL-Variable (optional, für Sync)",
+            "caption": "HmIP LEVEL-Variable aus Kanal 3 (optional, für Sync)",
             "visible": "ActorType === 'hmip_broll_2'"
         },
         {
@@ -34,12 +34,68 @@
             "visible": "ActorType === 'iluminize_5128_10'"
         },
         {
-            "type": "NumberSpinner",
-            "name": "Z2MStopPosition",
-            "caption": "Z2M Stopp-Wert (Standard: 50)",
-            "minimum": 0,
-            "maximum": 100,
-            "visible": "ActorType === 'iluminize_5128_10'"
+            "type": "ExpansionPanel",
+            "caption": "Zigbee Iluminize (Laufzeit & Stopp)",
+            "visible": "ActorType === 'iluminize_5128_10'",
+            "items": [
+                {
+                    "type": "NumberSpinner",
+                    "name": "Z2MStopPosition",
+                    "caption": "Z2M Stopp-Wert (Standard: 50)",
+                    "minimum": 0,
+                    "maximum": 100
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "Z2MRuntimeUpSec",
+                    "caption": "Zigbee Laufzeit Auf 0 -> 100% (Sekunden)",
+                    "minimum": 1,
+                    "maximum": 300
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "Z2MRuntimeDownSec",
+                    "caption": "Zigbee Laufzeit Zu 100 -> 0% (Sekunden)",
+                    "minimum": 1,
+                    "maximum": 300
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "Z2MUseCalculatedPosition",
+                    "caption": "Berechnete Position für Zigbee verwenden"
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Zigbee-Taster (Auf / Zu / Stopp)",
+            "items": [
+                {
+                    "type": "SelectVariable",
+                    "name": "ButtonUpVarID",
+                    "caption": "Variable Taste Auf (String)"
+                },
+                {
+                    "type": "ValidationTextBox",
+                    "name": "ButtonUpValue",
+                    "caption": "Zustandstext Taste Auf (z. B. 1_single oder 3_single)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "ButtonDownVarID",
+                    "caption": "Variable Taste Zu (String)"
+                },
+                {
+                    "type": "ValidationTextBox",
+                    "name": "ButtonDownValue",
+                    "caption": "Zustandstext Taste Zu (z. B. 2_single oder 4_single)"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "ButtonStopOnRepeat",
+                    "caption": "Bei Tastendruck während der Fahrt sofort stoppen"
+                }
+            ]
         },
         {
             "type": "NumberSpinner",
@@ -52,11 +108,72 @@
             "type": "CheckBox",
             "name": "InvertPosition",
             "caption": "Position invertieren"
+        },
+        {
+            "type": "CheckBox",
+            "name": "EnableMessageSink",
+            "caption": "Live-Sync über MessageSink aktivieren"
+        },
+        {
+            "type": "CheckBox",
+            "name": "AutoEnabled",
+            "caption": "Automatik aktiv"
+        },
+        {
+            "type": "Select",
+            "name": "AutoMode",
+            "caption": "Automatik-Modus (in Kachel umschaltbar)",
+            "options": [
+                { "caption": "Nur Wochenplan", "value": "schedule" },
+                { "caption": "Nur Sonnenstand", "value": "sun" }
+            ]
+        },
+        {
+            "type": "Select",
+            "name": "SunMode",
+            "caption": "Sonnensteuerung (Richtung)",
+            "options": [
+                { "caption": "Aus", "value": "off" },
+                { "caption": "Auf bei Sonnenaufgang", "value": "up" },
+                { "caption": "Zu bei Sonnenuntergang", "value": "down" },
+                { "caption": "Auf & Zu über Sonne", "value": "both" }
+            ]
+        },
+        {
+            "type": "SelectVariable",
+            "name": "SunriseVariableID",
+            "caption": "Variable Sonnenaufgang (Datum/Zeit)",
+            "visible": "SunMode === 'up' || SunMode === 'both'"
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "SunriseOffsetMinutes",
+            "caption": "Offset Sonnenaufgang (Minuten)",
+            "minimum": -240,
+            "maximum": 240,
+            "visible": "SunMode === 'up' || SunMode === 'both'"
+        },
+        {
+            "type": "SelectVariable",
+            "name": "SunsetVariableID",
+            "caption": "Variable Sonnenuntergang (Datum/Zeit)",
+            "visible": "SunMode === 'down' || SunMode === 'both'"
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "SunsetOffsetMinutes",
+            "caption": "Offset Sonnenuntergang (Minuten)",
+            "minimum": -240,
+            "maximum": 240,
+            "visible": "SunMode === 'down' || SunMode === 'both'"
         }
     ],
     "actions": [
-        { "type": "Button", "label": "Auf", "onClick": "SHC_MoveUp($id);" },
-        { "type": "Button", "label": "Stopp", "onClick": "SHC_Stop($id);" },
-        { "type": "Button", "label": "Ab", "onClick": "SHC_MoveDown($id);" }
+        { "type": "Button", "caption": "Auf", "onClick": "SHC_MoveUp($id);" },
+        { "type": "Button", "caption": "Stopp", "onClick": "SHC_Stop($id);" },
+        { "type": "Button", "caption": "Ab", "onClick": "SHC_MoveDown($id);" }
+    ],
+    "status": [
+        { "code": 102, "caption": "Aktiv", "icon": "active" }
     ]
 }

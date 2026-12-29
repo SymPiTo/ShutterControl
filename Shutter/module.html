@@ -6,14 +6,15 @@
     <title>ShutterControl</title>
     <style>
         :root {
-            --accent: var(--accent-color, #2b7de9);
+            --accent: var(--accent-color, #3b82f6);
             --on-accent: var(--on-accent-color, #ffffff);
-            --text: var(--content-color, #eef1f5);
-            --muted: var(--disabled-color, rgba(238, 241, 245, 0.6));
-            --card: var(--card-color, rgba(255, 255, 255, 0.07));
-            --border: rgba(255, 255, 255, 0.14);
+            --text: var(--content-color, #f1f5f9);
+            --muted: var(--disabled-color, rgba(226, 232, 240, 0.62));
+            --surface: var(--card-color, rgba(255, 255, 255, 0.06));
+            --surface-hover: rgba(255, 255, 255, 0.13);
+            --border: rgba(255, 255, 255, 0.13);
             --font: var(--font-size, 14px);
-            --pos: 0; /* 0 = geschlossen, 100 = offen */
+            --pos: 0;
         }
 
         * {
@@ -27,7 +28,7 @@
             height: 100%;
             background: transparent;
             color: var(--text);
-            font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+            font-family: 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
             font-size: var(--font);
             overflow: hidden;
             user-select: none;
@@ -36,177 +37,192 @@
 
         .tile {
             display: grid;
-            grid-template-columns: 1fr auto;
-            grid-template-rows: 1fr auto;
-            gap: 10px;
+            grid-template-columns: 1fr 54px;
+            grid-template-rows: auto 1fr auto;
+            gap: 9px 12px;
             width: 100%;
             height: 100%;
-            padding: calc(var(--margin-top, 10px) * 0.6) calc(var(--margin-side, 10px) * 0.6);
+            padding: 12px;
         }
 
-        /* Fenster & animierter Rollladen */
-        .window-frame {
-            position: relative;
-            border-radius: 12px;
-            background: linear-gradient(180deg, rgba(135, 195, 255, 0.22) 0%, rgba(255, 230, 175, 0.14) 100%);
-            border: 2px solid var(--border);
+        .header {
+            grid-column: 1 / -1;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            align-items: center;
+            gap: 8px;
+        }
+
+        .instance-name {
+            font-size: calc(var(--font) * 0.85);
+            font-weight: 600;
+            color: var(--muted);
+            white-space: nowrap;
             overflow: hidden;
-            min-height: 128px;
-            cursor: ns-resize;
-            touch-action: none;
+            text-overflow: ellipsis;
+            text-align: left;
         }
 
-        /* Fensterscheibe mit subtilen Reflexionen */
-        .window-glass {
-            position: absolute;
-            inset: 0;
-            background:
-                linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, transparent 38%),
-                repeating-linear-gradient(
-                    90deg,
-                    transparent 0 calc(50% - 2px),
-                    rgba(255, 255, 255, 0.12) calc(50% - 2px) calc(50% + 2px),
-                    transparent calc(50% + 2px) 100%
-                );
-            pointer-events: none;
-        }
-
-        /* Rollladenkasten oben */
-        .shutter-box {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 16px;
-            background: rgba(20, 24, 32, 0.72);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.18);
-            z-index: 4;
-            pointer-events: none;
-        }
-
-        /* Behang: Höhe wird per JS über --curtain-height (0..100%) animiert */
-        .curtain {
-            position: absolute;
-            top: 15px;
-            left: 0;
-            right: 0;
-            height: var(--curtain-height, 100%);
-            max-height: calc(100% - 15px);
-            background: repeating-linear-gradient(
-                to bottom,
-                color-mix(in srgb, var(--accent) 55%, #1d2533) 0px,
-                color-mix(in srgb, var(--accent) 72%, #111620) 7px,
-                rgba(0, 0, 0, 0.45) 8px,
-                rgba(0, 0, 0, 0.45) 10px
-            );
-            background-position: 0 var(--slat-offset, 0px);
-            box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
-            transition: height 280ms cubic-bezier(0.22, 1, 0.36, 1), background-position 280ms linear;
-            z-index: 2;
-            pointer-events: none;
-        }
-
-        .curtain.dragging {
-            transition: none;
-        }
-
-        /* Untere Endleiste des Behangs */
-        .curtain::after {
-            content: "";
-            position: absolute;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            height: 7px;
-            background: rgba(245, 248, 252, 0.85);
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-        }
-
-        /* Positions-Overlay */
-        .hud {
-            position: relative;
-            z-index: 5;
-            height: 100%;
-            padding: 20px 10px 10px;
+        .status-group {
             display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            align-items: center;
-            text-align: center;
-            pointer-events: none;
+            align-items: baseline;
+            justify-content: center;
+            gap: 9px;
+            min-width: 0;
         }
 
-        .badge {
-            font-size: calc(var(--font) * 0.72);
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
-            padding: 2px 7px;
-            border-radius: 999px;
-            background: rgba(15, 20, 28, 0.65);
-            color: var(--text);
-            border: 1px solid rgba(255, 255, 255, 0.16);
-        }
-
-        .position-readout {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2px;
-            padding: 6px 12px;
-            border-radius: 10px;
-            background: rgba(15, 20, 28, 0.58);
-            backdrop-filter: blur(4px);
-        }
-
-        .position-value {
-            font-size: calc(var(--font) * 1.65);
+        .pos-value {
+            font-size: calc(var(--font) * 1.5);
             font-weight: 700;
-            line-height: 1.05;
+            line-height: 1;
+            letter-spacing: -0.025em;
             font-variant-numeric: tabular-nums;
         }
 
-        .position-state {
+        .pos-desc {
             font-size: calc(var(--font) * 0.78);
             color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
-        /* Bedienbuttons rechts */
-        .controls {
+        .header-right {
+            justify-self: end;
             display: flex;
-            flex-direction: column;
-            justify-content: space-between;
+            align-items: center;
             gap: 6px;
         }
 
-        button {
-            border: 1px solid var(--border);
-            border-radius: 9px;
-            padding: 8px 12px;
-            min-width: 68px;
-            font: inherit;
+        .auto-toggle {
+            font-size: 10px;
             font-weight: 600;
-            color: var(--text);
-            background: var(--card);
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            padding: 3px 8px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--muted);
             cursor: pointer;
-            transition: transform 100ms ease, background 150ms ease;
+            white-space: nowrap;
         }
 
-        button:active {
-            transform: scale(0.96);
+        .auto-toggle[aria-pressed="true"] {
+            background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+            border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+            color: var(--text);
         }
 
-        button.primary {
-            background: var(--accent);
+        .mode-switch {
+            display: inline-flex;
+            padding: 2px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            gap: 2px;
+        }
+
+        .mode-btn {
+            border: 0;
+            border-radius: 999px;
+            background: transparent;
+            color: var(--muted);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 10px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .mode-btn[aria-pressed="true"] {
+            background: color-mix(in srgb, var(--accent) 28%, var(--surface));
+            color: var(--text);
+        }
+
+        .scene-wrap {
+            position: relative;
+            min-height: 126px;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+            cursor: ns-resize;
+            touch-action: none;
+            background: #141922;
+        }
+
+        .scene-svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .btn {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--border);
+            border-radius: 11px;
+            background: var(--surface);
+            color: var(--text);
+            cursor: pointer;
+            padding: 0;
+            transition: transform 110ms ease, background 150ms ease, border-color 150ms ease;
+        }
+
+        .btn:hover {
+            background: var(--surface-hover);
+            border-color: rgba(255, 255, 255, 0.25);
+        }
+
+        .btn:active {
+            transform: scale(0.93);
+        }
+
+        .btn.up {
+            background: color-mix(in srgb, var(--accent) 88%, #ffffff 12%);
             color: var(--on-accent);
             border-color: transparent;
+            box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 32%, transparent);
         }
 
-        button.stop {
-            background: rgba(217, 72, 72, 0.22);
-            border-color: rgba(255, 110, 110, 0.45);
+        .btn.stop {
+            background: rgba(239, 68, 68, 0.14);
+            border-color: rgba(239, 68, 68, 0.34);
+            color: #fca5a5;
         }
 
-        /* Untere Slider-Leiste */
+        .btn.down {
+            background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+            border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+            color: var(--text);
+        }
+
+        .btn svg {
+            width: 21px;
+            height: 21px;
+            stroke: currentColor;
+            stroke-width: 2.2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            fill: none;
+        }
+
+        .btn.stop svg {
+            width: 13px;
+            height: 13px;
+            fill: currentColor;
+            stroke: none;
+        }
+
         .slider-row {
             grid-column: 1 / -1;
             display: flex;
@@ -215,64 +231,462 @@
         }
 
         .slider-label {
-            font-size: calc(var(--font) * 0.8);
+            font-size: 11px;
             color: var(--muted);
-            min-width: 34px;
-            text-align: center;
             font-variant-numeric: tabular-nums;
         }
 
         input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
             flex: 1;
-            margin: 0;
-            accent-color: var(--accent);
+            height: 6px;
+            border-radius: 999px;
+            background: linear-gradient(
+                to right,
+                var(--accent) 0%,
+                var(--accent) calc(var(--pos) * 1%),
+                rgba(255, 255, 255, 0.14) calc(var(--pos) * 1%),
+                rgba(255, 255, 255, 0.14) 100%
+            );
+            outline: none;
             cursor: pointer;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid var(--accent);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid var(--accent);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38);
+        }
+
+        .schedule-overlay {
+            position: fixed;
+            inset: 10px;
+            z-index: 20;
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            padding: 12px;
+            border-radius: 14px;
+            background: color-mix(in srgb, var(--card-color, #141922) 94%, #000000 6%);
+            border: 1px solid var(--border);
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+            overflow: auto;
+        }
+
+        .schedule-overlay.open {
+            display: flex;
+        }
+
+        .schedule-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-weight: 600;
+        }
+
+        .schedule-close {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface);
+            color: var(--text);
+            padding: 4px 10px;
+            cursor: pointer;
+        }
+
+        .schedule-body {
+            font-size: calc(var(--font) * 0.85);
+            color: var(--muted);
+            line-height: 1.45;
+        }
+
+        .schedule-mode-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin: 6px 0 8px;
+            flex-wrap: wrap;
+        }
+
+        .schedule-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+            font-size: calc(var(--font) * 0.82);
+        }
+
+        .schedule-table th,
+        .schedule-table td {
+            padding: 5px 6px;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+        }
+
+        .schedule-table th {
+            color: var(--text);
+            font-weight: 600;
+        }
+
+        .sun-indicators {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .sun-pill {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 999px;
+            border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+            background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+            color: var(--text);
+        }
+
+        .sun-pill.active {
+            display: inline-flex;
+        }
+
+        .sun-pill svg {
+            width: 12px;
+            height: 12px;
+            stroke: currentColor;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            fill: none;
         }
     </style>
 </head>
 <body>
     <div class="tile">
-        <div id="windowFrame" class="window-frame" title="Ziehen zum Positionieren oder klicken für Schrittweite">
-            <div class="shutter-box"></div>
-            <div class="window-glass"></div>
-            <div id="curtain" class="curtain"></div>
-
-            <div class="hud">
-                <span id="actorBadge" class="badge">HMIP-BROLL-2</span>
-                <div class="position-readout">
-                    <div id="posText" class="position-value">0 %</div>
-                    <div id="stateText" class="position-state">Geschlossen</div>
+        <div class="header">
+            <span id="instanceName" class="instance-name">ShutterControl</span>
+            <div class="status-group">
+                <span id="posText" class="pos-value">0 %</span>
+                <span id="stateText" class="pos-desc">Geschlossen</span>
+            </div>
+            <div class="header-right">
+                <button id="autoToggle" class="auto-toggle" type="button" aria-pressed="false"
+                        title="Automatik ein-/ausschalten" onclick="toggleAuto()">Auto Aus</button>
+                <button id="planBtn" class="auto-toggle" type="button"
+                        title="Automatik-Modus & Wochenplan öffnen" onclick="toggleScheduleOverlay(true)">Plan</button>
+                <div id="sunIndicators" class="sun-indicators" aria-label="Aktive Sonnensteuerung">
+                    <span id="sunUpBadge" class="sun-pill" title="Sonnenaufgang aktiv">
+                        <svg viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="4"></circle>
+                            <line x1="12" y1="2" x2="12" y2="5"></line>
+                            <line x1="12" y1="19" x2="12" y2="22"></line>
+                            <line x1="4.93" y1="4.93" x2="7.05" y2="7.05"></line>
+                            <line x1="16.95" y1="16.95" x2="19.07" y2="19.07"></line>
+                            <line x1="2" y1="12" x2="5" y2="12"></line>
+                            <line x1="19" y1="12" x2="22" y2="12"></line>
+                            <line x1="4.93" y1="19.07" x2="7.05" y2="16.95"></line>
+                            <line x1="16.95" y1="7.05" x2="19.07" y2="4.93"></line>
+                        </svg>
+                    </span>
+                    <span id="sunDownBadge" class="sun-pill" title="Sonnenuntergang aktiv">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                        </svg>
+                    </span>
                 </div>
             </div>
         </div>
 
+        <div id="sceneWrap" class="scene-wrap" title="Ziehen zum Positionieren oder tippen für Schrittweite">
+            <svg id="sceneSvg" class="scene-svg" viewBox="0 0 360 220" preserveAspectRatio="none">
+                <defs>
+                    <linearGradient id="wallGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#28303d" />
+                        <stop offset="100%" stop-color="#191f28" />
+                    </linearGradient>
+
+                    <linearGradient id="skyGrad" x1="0" y1="0" x2="0.4" y2="1">
+                        <stop offset="0%" stop-color="#3c8ce7" />
+                        <stop offset="55%" stop-color="#8ec5fc" />
+                        <stop offset="100%" stop-color="#e0f2fe" />
+                    </linearGradient>
+
+                    <radialGradient id="sunGlow" cx="0.78" cy="0.22" r="0.55">
+                        <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.95" />
+                        <stop offset="45%" stop-color="#fde68a" stop-opacity="0.35" />
+                        <stop offset="100%" stop-color="#fde68a" stop-opacity="0" />
+                    </radialGradient>
+
+                    <linearGradient id="sillGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#f8fafc" />
+                        <stop offset="45%" stop-color="#cbd5e1" />
+                        <stop offset="100%" stop-color="#64748b" />
+                    </linearGradient>
+
+                    <linearGradient id="boxGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#475569" />
+                        <stop offset="55%" stop-color="#273244" />
+                        <stop offset="100%" stop-color="#111827" />
+                    </linearGradient>
+
+                    <linearGradient id="slatGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#94a3b8" />
+                        <stop offset="18%" stop-color="#cbd5e1" />
+                        <stop offset="52%" stop-color="#64748b" />
+                        <stop offset="88%" stop-color="#334155" />
+                        <stop offset="100%" stop-color="#1e293b" />
+                    </linearGradient>
+
+                    <linearGradient id="bottomBarGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#f1f5f9" />
+                        <stop offset="35%" stop-color="#94a3b8" />
+                        <stop offset="78%" stop-color="#475569" />
+                        <stop offset="100%" stop-color="#0f172a" />
+                    </linearGradient>
+
+                    <linearGradient id="glassGlare" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+                        <stop offset="22%" stop-color="#ffffff" stop-opacity="0.06" />
+                        <stop offset="23%" stop-color="#ffffff" stop-opacity="0" />
+                        <stop offset="56%" stop-color="#ffffff" stop-opacity="0.11" />
+                        <stop offset="68%" stop-color="#ffffff" stop-opacity="0" />
+                    </linearGradient>
+
+                    <linearGradient id="lightBeam" x1="0.5" y1="0" x2="0.5" y2="1">
+                        <stop offset="0%" stop-color="#fef3c7" stop-opacity="0.34" />
+                        <stop offset="100%" stop-color="#fef3c7" stop-opacity="0" />
+                    </linearGradient>
+
+                    <clipPath id="openingClip">
+                        <rect x="26" y="34" width="308" height="154" rx="4" />
+                    </clipPath>
+
+                    <clipPath id="curtainClip">
+                        <rect id="curtainClipRect" x="31" y="34" width="298" height="154" />
+                    </clipPath>
+
+                    <filter id="dropShadow" x="-10%" y="-10%" width="120%" height="135%">
+                        <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#000000" flood-opacity="0.45" />
+                    </filter>
+                </defs>
+
+                <rect x="0" y="0" width="360" height="220" fill="url(#wallGrad)" />
+                <polygon id="lightCone" points="26,188 334,188 354,220 6,220" fill="url(#lightBeam)" opacity="0.2" />
+
+                <g clip-path="url(#openingClip)">
+                    <rect x="26" y="34" width="308" height="154" fill="url(#skyGrad)" />
+                    <rect x="26" y="34" width="308" height="154" fill="url(#sunGlow)" />
+
+                    <path d="M26,158 Q96,126 168,154 T334,148 L334,188 L26,188 Z" fill="#6488a8" opacity="0.38" />
+                    <path d="M26,170 Q114,148 206,166 T334,162 L334,188 L26,188 Z" fill="#47627a" opacity="0.45" />
+
+                    <rect x="26" y="34" width="308" height="154" fill="none" stroke="#e2e8f0" stroke-width="6" />
+                    <line x1="180" y1="34" x2="180" y2="188" stroke="#cbd5e1" stroke-width="7" />
+                    <line x1="180" y1="34" x2="180" y2="188" stroke="#ffffff" stroke-width="1.5" opacity="0.7" />
+                    <line x1="26" y1="126" x2="334" y2="126" stroke="#cbd5e1" stroke-width="4" />
+
+                    <rect x="26" y="34" width="308" height="154" fill="url(#glassGlare)" />
+
+                    <g id="curtainGroup" clip-path="url(#curtainClip)" filter="url(#dropShadow)">
+                        <g id="slatsContainer"></g>
+                        <g id="bottomBarGroup">
+                            <rect id="bottomBar" x="31" y="178" width="298" height="10" rx="1.5" fill="url(#bottomBarGrad)" />
+                            <rect id="bottomRubber" x="31" y="186" width="298" height="2.2" fill="#090d14" />
+                            <rect x="31" y="178" width="8" height="10" fill="#1e293b" />
+                            <rect x="321" y="178" width="8" height="10" fill="#1e293b" />
+                        </g>
+                    </g>
+
+                    <rect x="26" y="34" width="308" height="10" fill="#000000" opacity="0.22" />
+                    <rect x="26" y="34" width="6" height="154" fill="#000000" opacity="0.16" />
+                    <rect x="328" y="34" width="6" height="154" fill="#000000" opacity="0.16" />
+                </g>
+
+                <rect x="22" y="32" width="9" height="158" rx="1.5" fill="#334155" stroke="#0f172a" stroke-width="1" />
+                <line x1="26.5" y1="34" x2="26.5" y2="188" stroke="#0b1120" stroke-width="2" />
+                <rect x="329" y="32" width="9" height="158" rx="1.5" fill="#334155" stroke="#0f172a" stroke-width="1" />
+                <line x1="333.5" y1="34" x2="333.5" y2="188" stroke="#0b1120" stroke-width="2" />
+
+                <rect x="16" y="10" width="328" height="26" rx="4" fill="url(#boxGrad)" stroke="#0f172a" stroke-width="1.2" />
+                <line x1="18" y1="12" x2="342" y2="12" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1" />
+                <rect x="16" y="33" width="328" height="3" fill="#090d14" opacity="0.65" />
+
+                <path d="M10,188 L350,188 L356,204 L4,204 Z" fill="url(#sillGrad)" stroke="#334155" stroke-width="1" />
+                <line x1="6" y1="204" x2="354" y2="204" stroke="#0f172a" stroke-width="2" />
+            </svg>
+        </div>
+
         <div class="controls">
-            <button class="primary" type="button" onclick="sendCommand('up')">Auf</button>
-            <button class="stop" type="button" onclick="sendCommand('stop')">Stopp</button>
-            <button type="button" onclick="sendCommand('down')">Ab</button>
+            <button class="btn up" type="button" aria-label="Auf" title="Auf" onclick="sendCommand('up')">
+                <svg viewBox="0 0 24 24"><polyline points="6 15 12 9 18 15"></polyline></svg>
+            </button>
+            <button class="btn stop" type="button" aria-label="Stopp" title="Stopp" onclick="sendCommand('stop')">
+                <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"></rect></svg>
+            </button>
+            <button class="btn down" type="button" aria-label="Ab" title="Ab" onclick="sendCommand('down')">
+                <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
         </div>
 
         <div class="slider-row">
-            <span class="slider-label">0%</span>
+            <span class="slider-label">Zu</span>
             <input id="slider" type="range" min="0" max="100" value="0"
                    oninput="onSliderInput(this.value)"
                    onchange="onSliderCommit(this.value)" />
-            <span class="slider-label">100%</span>
+            <span class="slider-label">Auf</span>
+        </div>
+
+        <div id="scheduleOverlay" class="schedule-overlay" role="dialog" aria-label="Automatik und Wochenplan">
+            <div class="schedule-head">
+                <span>Automatik &amp; Wochenplan</span>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <button id="overlayAutoBtn" type="button" class="auto-toggle" aria-pressed="false"
+                            onclick="toggleAuto()">Auto Aus</button>
+                    <button type="button" class="schedule-close" onclick="closeScheduleOverlay()">Schließen</button>
+                </div>
+            </div>
+            <div class="schedule-body">
+                <div class="schedule-mode-row">
+                    <span>Steuerungsart (exklusiv):</span>
+                    <div class="mode-switch" role="group" aria-label="Steuerungsart">
+                        <button id="modeScheduleBtn" type="button" class="mode-btn" aria-pressed="true"
+                                onclick="setAutoMode('schedule')">Wochenplan</button>
+                        <button id="modeSunBtn" type="button" class="mode-btn" aria-pressed="false"
+                                onclick="setAutoMode('sun')">Sonnenstand</button>
+                    </div>
+                </div>
+                <div>Status: <strong id="scheduleStatus">Aus</strong> · Modus: <strong id="modeLabel">Wochenplan</strong> · Ereignis-ID: <code id="scheduleIdText">–</code></div>
+                <div id="sunStatusLine" style="margin-top:4px;">Sonnensteuerung: Aus</div>
+                <div id="scheduleGroupsWrap"></div>
+                <p style="margin:8px 0 0;">
+                    Änderungen an den Schaltzeiten erfolgen im IP-Symcon-Wochenplanereignis (auch als Link in der Visualisierung nutzbar).
+                </p>
+            </div>
         </div>
     </div>
 
     <script>
-        const windowFrame = document.getElementById('windowFrame');
-        const curtain = document.getElementById('curtain');
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+        const sceneWrap = document.getElementById('sceneWrap');
+        const sceneSvg = document.getElementById('sceneSvg');
+        const slatsContainer = document.getElementById('slatsContainer');
+        const curtainClipRect = document.getElementById('curtainClipRect');
+        const bottomBar = document.getElementById('bottomBar');
+        const bottomRubber = document.getElementById('bottomRubber');
+        const lightCone = document.getElementById('lightCone');
+        const instanceName = document.getElementById('instanceName');
         const posText = document.getElementById('posText');
         const stateText = document.getElementById('stateText');
-        const actorBadge = document.getElementById('actorBadge');
+        const autoToggle = document.getElementById('autoToggle');
+        const overlayAutoBtn = document.getElementById('overlayAutoBtn');
+        const modeScheduleBtn = document.getElementById('modeScheduleBtn');
+        const modeSunBtn = document.getElementById('modeSunBtn');
+        const modeLabel = document.getElementById('modeLabel');
+        const scheduleOverlay = document.getElementById('scheduleOverlay');
+        const scheduleStatus = document.getElementById('scheduleStatus');
+        const scheduleIdText = document.getElementById('scheduleIdText');
+        const sunStatusLine = document.getElementById('sunStatusLine');
+        const scheduleGroupsWrap = document.getElementById('scheduleGroupsWrap');
         const slider = document.getElementById('slider');
+        const sunUpBadge = document.getElementById('sunUpBadge');
+        const sunDownBadge = document.getElementById('sunDownBadge');
 
-        let position = 0;       // 0 = geschlossen, 100 = offen
+        const OPENING_TOP = 34;
+        const OPENING_HEIGHT = 154;
+        const BAR_HEIGHT = 10;
+        const SLAT_PITCH = 10;
+
+        let position = 0;
+        let animatedPosition = 0;
+        let rafId = null;
+        let motionRafId = null;
         let stepSize = 25;
         let isDragging = false;
         let pointerMoved = false;
+        let autoEnabled = false;
+        let autoMode = 'schedule';
+        let currentSunMode = 'off';
+        let currentSunriseOffset = 0;
+        let currentSunsetOffset = 0;
+        let currentSunPhase = '';
+
+        let pendingLocalCommand = null; // 'up' | 'down' | null
+        let pendingTimeoutId = null;
+
+        let motionState = {
+            active: false,
+            direction: 'none',
+            startPos: 0,
+            targetPos: 0,
+            runtimeSec: 35,
+            startedAtMs: 0
+        };
+
+        function setPendingLocalCommand(cmd) {
+            pendingLocalCommand = cmd;
+            if (pendingTimeoutId !== null) {
+                clearTimeout(pendingTimeoutId);
+                pendingTimeoutId = null;
+            }
+            if (cmd !== null) {
+                pendingTimeoutId = setTimeout(() => {
+                    pendingLocalCommand = null;
+                    pendingTimeoutId = null;
+                }, 2000);
+            }
+        }
+
+        function buildSlats() {
+            const count = Math.ceil(OPENING_HEIGHT / SLAT_PITCH) + 2;
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < count; i++) {
+                const y = OPENING_TOP + i * SLAT_PITCH;
+
+                const slat = document.createElementNS(SVG_NS, 'rect');
+                slat.setAttribute('x', '31');
+                slat.setAttribute('y', String(y));
+                slat.setAttribute('width', '298');
+                slat.setAttribute('height', '7.6');
+                slat.setAttribute('rx', '1');
+                slat.setAttribute('fill', 'url(#slatGrad)');
+
+                const highlight = document.createElementNS(SVG_NS, 'line');
+                highlight.setAttribute('x1', '32');
+                highlight.setAttribute('y1', String(y + 1.4));
+                highlight.setAttribute('x2', '328');
+                highlight.setAttribute('y2', String(y + 1.4));
+                highlight.setAttribute('stroke', '#ffffff');
+                highlight.setAttribute('stroke-opacity', '0.32');
+                highlight.setAttribute('stroke-width', '0.9');
+
+                const slot = document.createElementNS(SVG_NS, 'rect');
+                slot.setAttribute('x', '31');
+                slot.setAttribute('y', String(y + 7.6));
+                slot.setAttribute('width', '298');
+                slot.setAttribute('height', '2.4');
+                slot.setAttribute('fill', '#090d14');
+
+                frag.appendChild(slat);
+                frag.appendChild(highlight);
+                frag.appendChild(slot);
+            }
+            slatsContainer.replaceChildren(frag);
+        }
 
         function clampPercent(val) {
             const num = Number(val);
@@ -283,54 +697,304 @@
         function describePosition(pos) {
             if (pos >= 98) return 'Offen';
             if (pos <= 2) return 'Geschlossen';
-            return 'Behang ' + (100 - pos) + ' % zu';
+            if (pos >= 75) return 'Weit offen';
+            if (pos <= 25) return 'Fast geschlossen';
+            return 'Teilweise offen';
         }
 
-        function render(pos, dragging = false) {
-            position = clampPercent(pos);
+        function drawCurtain(pos) {
+            const curtainRatio = (100 - pos) / 100;
+            const totalHeight = curtainRatio * OPENING_HEIGHT;
+            const slatShift = (curtainRatio * SLAT_PITCH * 2) % SLAT_PITCH;
 
-            // 100 % = offen (Behang 0 %), 0 % = geschlossen (Behang 100 %)
-            const curtainPercent = 100 - position;
-            curtain.classList.toggle('dragging', dragging);
-            curtain.style.setProperty('--curtain-height', curtainPercent + '%');
-            curtain.style.setProperty('--slat-offset', (curtainPercent * 0.4) + 'px');
+            curtainClipRect.setAttribute('height', String(Math.max(0, totalHeight)));
+            slatsContainer.setAttribute('transform', `translate(0, ${-slatShift.toFixed(2)})`);
 
-            posText.textContent = position + ' %';
-            stateText.textContent = describePosition(position);
-            slider.value = String(position);
+            const barY = OPENING_TOP + Math.max(0, totalHeight - BAR_HEIGHT);
+            bottomBar.setAttribute('y', String(barY.toFixed(2)));
+            bottomRubber.setAttribute('y', String((barY + BAR_HEIGHT - 2.2).toFixed(2)));
+
+            const lightOpacity = 0.08 + (pos / 100) * 0.65;
+            lightCone.setAttribute('opacity', lightOpacity.toFixed(2));
         }
 
-        function formatActorLabel(actorType) {
-            if (actorType === 'iluminize_5128_10') return 'ILUMINIZE 5128.10';
-            if (actorType === 'hmip_broll_2') return 'HMIP-BROLL-2';
-            return 'SHUTTER';
+        function setLabelsAndSlider(pos) {
+            const rounded = clampPercent(pos);
+            position = rounded;
+            document.documentElement.style.setProperty('--pos', String(rounded));
+            posText.textContent = rounded + ' %';
+            stateText.textContent = describePosition(rounded);
+            if (!isDragging) {
+                slider.value = String(rounded);
+            }
         }
 
-        function sendPayload(payload) {
-            const serialized = JSON.stringify(payload);
-            if (typeof window.symconSend === 'function') {
-                window.symconSend(serialized);
-            } else if (window.parent) {
-                window.parent.postMessage(serialized, '*');
+        function animateTo(targetPos, instant = false) {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            if (instant) {
+                animatedPosition = targetPos;
+                drawCurtain(animatedPosition);
+                return;
+            }
+
+            const step = () => {
+                const diff = targetPos - animatedPosition;
+                if (Math.abs(diff) < 0.35) {
+                    animatedPosition = targetPos;
+                    drawCurtain(animatedPosition);
+                    rafId = null;
+                    return;
+                }
+                animatedPosition += diff * 0.25;
+                drawCurtain(animatedPosition);
+                rafId = requestAnimationFrame(step);
+            };
+            rafId = requestAnimationFrame(step);
+        }
+
+        function render(pos, instant = false) {
+            setLabelsAndSlider(pos);
+            animateTo(clampPercent(pos), instant);
+        }
+
+        function stopMotionLoop() {
+            motionState.active = false;
+            motionState.direction = 'none';
+            if (motionRafId !== null) {
+                cancelAnimationFrame(motionRafId);
+                motionRafId = null;
+            }
+        }
+
+        function startMotionLoop(startPos, direction, targetPos, runtimeSec) {
+            stopMotionLoop();
+            const dir = direction === 'up' || direction === 'down' ? direction : 'none';
+            const target = targetPos !== null && targetPos !== undefined
+                ? clampPercent(targetPos)
+                : (dir === 'up' ? 100 : 0);
+            const runtime = Math.max(1, Number(runtimeSec) || 35);
+
+            if (dir === 'none') return;
+
+            motionState = {
+                active: true,
+                direction: dir,
+                startPos: Math.max(0, Math.min(100, Number(startPos) || 0)),
+                targetPos: target,
+                runtimeSec: runtime,
+                startedAtMs: performance.now()
+            };
+
+            const tick = (now) => {
+                if (!motionState.active || isDragging) {
+                    motionRafId = null;
+                    return;
+                }
+
+                const elapsedSec = Math.max(0, (now - motionState.startedAtMs) / 1000);
+                const delta = (elapsedSec / motionState.runtimeSec) * 100;
+
+                let calcPos;
+                if (motionState.direction === 'up') {
+                    calcPos = Math.min(motionState.targetPos, motionState.startPos + delta);
+                } else {
+                    calcPos = Math.max(motionState.targetPos, motionState.startPos - delta);
+                }
+
+                setLabelsAndSlider(calcPos);
+                animatedPosition = calcPos;
+                drawCurtain(calcPos);
+
+                const reached = (motionState.direction === 'up' && calcPos >= motionState.targetPos)
+                    || (motionState.direction === 'down' && calcPos <= motionState.targetPos);
+
+                if (reached) {
+                    stopMotionLoop();
+                    render(motionState.targetPos, true);
+                    return;
+                }
+
+                motionRafId = requestAnimationFrame(tick);
+            };
+
+            motionRafId = requestAnimationFrame(tick);
+        }
+
+        function formatOffsetLabel(offset) {
+            const val = Number.isFinite(Number(offset)) ? Number(offset) : 0;
+            return val === 0 ? '±0 min' : `${val > 0 ? '+' : ''}${val} min`;
+        }
+
+        function formatSunSummary(mode, sunriseOffset, sunsetOffset) {
+            const upOff = formatOffsetLabel(sunriseOffset);
+            const downOff = formatOffsetLabel(sunsetOffset);
+
+            switch (mode) {
+                case 'up':
+                    return `Sonnensteuerung: Auf (${upOff})`;
+                case 'down':
+                    return `Sonnensteuerung: Zu (${downOff})`;
+                case 'both':
+                    return `Sonnensteuerung: Auf (${upOff}) & Zu (${downOff})`;
+                default:
+                    return 'Sonnensteuerung: Aus';
+            }
+        }
+
+        function renderSunIndicators(mode, sunriseOffset, sunsetOffset, phase = '') {
+            const sunActive = autoEnabled && autoMode === 'sun';
+            let activePhase = '';
+
+            if (sunActive) {
+                if (mode === 'up') {
+                    activePhase = 'up';
+                } else if (mode === 'down') {
+                    activePhase = 'down';
+                } else if (mode === 'both') {
+                    activePhase = (phase === 'up' || phase === 'down') ? phase : '';
+                }
+            }
+
+            if (sunUpBadge) {
+                const showUp = activePhase === 'up';
+                sunUpBadge.classList.toggle('active', showUp);
+                sunUpBadge.title = `Sonnenaufgang aktiv (${formatOffsetLabel(sunriseOffset)})`;
+            }
+            if (sunDownBadge) {
+                const showDown = activePhase === 'down';
+                sunDownBadge.classList.toggle('active', showDown);
+                sunDownBadge.title = `Sonnenuntergang aktiv (${formatOffsetLabel(sunsetOffset)})`;
+            }
+        }
+
+        function renderAutoModeState(mode) {
+            autoMode = mode === 'sun' ? 'sun' : 'schedule';
+            const isSchedule = autoMode === 'schedule';
+
+            if (modeScheduleBtn) {
+                modeScheduleBtn.setAttribute('aria-pressed', String(isSchedule));
+            }
+            if (modeSunBtn) {
+                modeSunBtn.setAttribute('aria-pressed', String(!isSchedule));
+            }
+            if (modeLabel) {
+                modeLabel.textContent = isSchedule ? 'Wochenplan' : 'Sonnenstand';
+            }
+            renderSunIndicators(currentSunMode, currentSunriseOffset, currentSunsetOffset, currentSunPhase);
+        }
+
+        function setAutoMode(mode) {
+            const nextMode = mode === 'sun' ? 'sun' : 'schedule';
+            renderAutoModeState(nextMode);
+            callSymconAction('AutoMode', nextMode);
+        }
+
+        function callSymconAction(ident, value) {
+            try {
+                if (typeof requestAction === 'function') {
+                    requestAction(ident, value);
+                }
+            } catch (err) {
+                console.error('ShutterControl requestAction error:', err);
             }
         }
 
         function sendPosition(pos) {
             const clamped = clampPercent(pos);
-            render(clamped, false);
-            sendPayload({ type: 'setPosition', value: clamped });
+            if (clamped !== position) {
+                const dir = clamped > position ? 'up' : 'down';
+                const runtime = motionState.runtimeSec || 35;
+                setPendingLocalCommand(dir);
+                startMotionLoop(position, dir, clamped, runtime);
+            } else {
+                setPendingLocalCommand(null);
+                stopMotionLoop();
+                render(clamped, false);
+            }
+            callSymconAction('Position', clamped);
         }
 
         function sendCommand(command) {
             if (command === 'up') {
-                render(100, false);
-            } else if (command === 'down') {
-                render(0, false);
+                setPendingLocalCommand('up');
+                const runtime = motionState.runtimeSec || 35;
+                startMotionLoop(position, 'up', 100, runtime);
+                callSymconAction('Command', 'up');
+                return;
             }
-            sendPayload({ type: 'command', command });
+            if (command === 'down') {
+                setPendingLocalCommand('down');
+                const runtime = motionState.runtimeSec || 35;
+                startMotionLoop(position, 'down', 0, runtime);
+                callSymconAction('Command', 'down');
+                return;
+            }
+
+            setPendingLocalCommand(null);
+            stopMotionLoop();
+            render(position, true);
+            callSymconAction('Command', 'stop');
+        }
+
+        function renderAutoState(enabled) {
+            autoEnabled = Boolean(enabled);
+            if (autoToggle) {
+                autoToggle.setAttribute('aria-pressed', String(autoEnabled));
+                autoToggle.textContent = autoEnabled ? 'Auto Ein' : 'Auto Aus';
+            }
+            if (overlayAutoBtn) {
+                overlayAutoBtn.setAttribute('aria-pressed', String(autoEnabled));
+                overlayAutoBtn.textContent = autoEnabled ? 'Auto Ein' : 'Auto Aus';
+            }
+            if (scheduleStatus) {
+                scheduleStatus.textContent = autoEnabled ? 'Aktiv' : 'Aus';
+            }
+            renderSunIndicators(currentSunMode, currentSunriseOffset, currentSunsetOffset, currentSunPhase);
+        }
+
+        function toggleAuto() {
+            const next = !autoEnabled;
+            renderAutoState(next);
+            callSymconAction('AutoEnabled', next);
+        }
+
+        function toggleScheduleOverlay(open) {
+            if (!scheduleOverlay) return;
+            scheduleOverlay.classList.toggle('open', Boolean(open));
+        }
+
+        function closeScheduleOverlay() {
+            if (!scheduleOverlay) return;
+            scheduleOverlay.classList.remove('open');
+        }
+
+        function renderScheduleGroups(groups) {
+            if (!scheduleGroupsWrap) return;
+            if (!Array.isArray(groups) || groups.length === 0) {
+                scheduleGroupsWrap.innerHTML = '';
+                return;
+            }
+
+            const rows = groups.flatMap((group) => {
+                const label = String(group.label ?? '');
+                const points = Array.isArray(group.points) ? group.points : [];
+                if (points.length === 0) {
+                    return [`<tr><td>${label}</td><td colspan="2">Keine Schaltpunkte</td></tr>`];
+                }
+                return points.map((pt, idx) =>
+                    `<tr><td>${idx === 0 ? label : ''}</td><td>${String(pt.time ?? '')}</td><td>${String(pt.action ?? '')}</td></tr>`
+                );
+            }).join('');
+
+            scheduleGroupsWrap.innerHTML =
+                `<table class="schedule-table"><thead><tr><th>Gruppe</th><th>Zeit</th><th>Aktion</th></tr></thead><tbody>${rows}</tbody></table>`;
         }
 
         function onSliderInput(value) {
+            stopMotionLoop();
             render(value, true);
         }
 
@@ -339,33 +1003,33 @@
         }
 
         function positionFromPointerY(clientY) {
-            const rect = windowFrame.getBoundingClientRect();
-            const top = rect.top + 16;
-            const height = Math.max(1, rect.height - 16);
-            const ratio = Math.max(0, Math.min(1, (clientY - top) / height));
-            // Oben = 100 % offen, unten = 0 % geschlossen
+            const rect = sceneSvg.getBoundingClientRect();
+            const scaleY = 220 / Math.max(1, rect.height);
+            const svgY = (clientY - rect.top) * scaleY;
+            const ratio = Math.max(0, Math.min(1, (svgY - OPENING_TOP) / OPENING_HEIGHT));
             return Math.round((1 - ratio) * 100);
         }
 
-        windowFrame.addEventListener('pointerdown', (e) => {
+        sceneWrap.addEventListener('pointerdown', (e) => {
             if (e.button !== 0) return;
+            stopMotionLoop();
             isDragging = true;
             pointerMoved = false;
-            windowFrame.setPointerCapture(e.pointerId);
+            sceneWrap.setPointerCapture(e.pointerId);
             render(positionFromPointerY(e.clientY), true);
         });
 
-        windowFrame.addEventListener('pointermove', (e) => {
+        sceneWrap.addEventListener('pointermove', (e) => {
             if (!isDragging) return;
             pointerMoved = true;
             render(positionFromPointerY(e.clientY), true);
         });
 
-        windowFrame.addEventListener('pointerup', (e) => {
+        sceneWrap.addEventListener('pointerup', (e) => {
             if (!isDragging) return;
             isDragging = false;
-            if (windowFrame.hasPointerCapture(e.pointerId)) {
-                windowFrame.releasePointerCapture(e.pointerId);
+            if (sceneWrap.hasPointerCapture(e.pointerId)) {
+                sceneWrap.releasePointerCapture(e.pointerId);
             }
             if (!pointerMoved) {
                 const next = position >= 100 ? 0 : Math.min(100, position + stepSize);
@@ -375,9 +1039,15 @@
             }
         });
 
-        windowFrame.addEventListener('pointercancel', () => {
+        sceneWrap.addEventListener('pointercancel', () => {
             isDragging = false;
             render(position, false);
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && scheduleOverlay?.classList.contains('open')) {
+                closeScheduleOverlay();
+            }
         });
 
         window.handleMessage = function (data) {
@@ -388,11 +1058,89 @@
                 if (typeof msg.step === 'number') {
                     stepSize = Math.max(1, Math.min(50, msg.step));
                 }
-                if (typeof msg.actorType === 'string') {
-                    actorBadge.textContent = formatActorLabel(msg.actorType);
+
+                if (instanceName) {
+                    if (typeof msg.instanceName === 'string' && msg.instanceName.trim() !== '') {
+                        const cleanName = msg.instanceName.trim();
+                        instanceName.textContent = cleanName;
+                        instanceName.title = cleanName;
+                    } else if (
+                        typeof msg.instanceID === 'number' &&
+                        msg.instanceID > 0 &&
+                        instanceName.textContent === 'ShutterControl'
+                    ) {
+                        instanceName.textContent = `Instanz #${msg.instanceID}`;
+                    }
                 }
-                if (typeof msg.position === 'number' && !isDragging) {
-                    render(msg.position, false);
+
+                if (typeof msg.autoMode === 'string') {
+                    renderAutoModeState(msg.autoMode);
+                }
+                if (typeof msg.autoEnabled === 'boolean') {
+                    renderAutoState(msg.autoEnabled);
+                }
+                if (typeof msg.scheduleID === 'number' && scheduleIdText) {
+                    scheduleIdText.textContent = msg.scheduleID > 0 ? `#${msg.scheduleID}` : '–';
+                }
+                if (Array.isArray(msg.scheduleGroups)) {
+                    renderScheduleGroups(msg.scheduleGroups);
+                }
+                if (
+                    typeof msg.sunMode === 'string' ||
+                    msg.sunriseOffset !== undefined ||
+                    msg.sunsetOffset !== undefined ||
+                    typeof msg.sunPhase === 'string'
+                ) {
+                    if (typeof msg.sunMode === 'string') currentSunMode = msg.sunMode;
+                    if (msg.sunriseOffset !== undefined) currentSunriseOffset = msg.sunriseOffset;
+                    if (msg.sunsetOffset !== undefined) currentSunsetOffset = msg.sunsetOffset;
+                    if (typeof msg.sunPhase === 'string') currentSunPhase = msg.sunPhase;
+
+                    renderSunIndicators(currentSunMode, currentSunriseOffset, currentSunsetOffset, currentSunPhase);
+                    if (sunStatusLine) {
+                        sunStatusLine.textContent = formatSunSummary(currentSunMode, currentSunriseOffset, currentSunsetOffset);
+                    }
+                }
+
+                const rawPos = msg.position ?? msg.Position ?? msg.level;
+                const nextPos = Number(rawPos);
+                const hasPos = rawPos !== undefined && rawPos !== null && Number.isFinite(nextPos);
+                const normalizedPos = hasPos
+                    ? ((nextPos > 0 && nextPos <= 1 && String(rawPos).includes('.')) ? nextPos * 100 : nextPos)
+                    : position;
+
+                const isMoving = Boolean(msg.moving);
+                const dir = typeof msg.moveDirection === 'string' ? msg.moveDirection : 'none';
+                const nextTarget = msg.moveTargetPos !== undefined && msg.moveTargetPos !== null
+                    ? clampPercent(msg.moveTargetPos)
+                    : (dir === 'up' ? 100 : 0);
+                const runtimeSec = typeof msg.runtimeSec === 'number' && msg.runtimeSec > 0
+                    ? msg.runtimeSec
+                    : (motionState.runtimeSec || 35);
+
+                if (isMoving && (dir === 'up' || dir === 'down')) {
+                    const matchesPending = pendingLocalCommand === dir && motionState.active;
+                    const sameMotion = motionState.active
+                        && motionState.direction === dir
+                        && motionState.targetPos === nextTarget;
+
+                    setPendingLocalCommand(null);
+
+                    if (!matchesPending && !sameMotion) {
+                        startMotionLoop(hasPos ? normalizedPos : position, dir, nextTarget, runtimeSec);
+                    } else {
+                        motionState.runtimeSec = runtimeSec;
+                        motionState.targetPos = nextTarget;
+                    }
+                } else if (!isMoving) {
+                    if (pendingLocalCommand !== null) {
+                        return;
+                    }
+                    setPendingLocalCommand(null);
+                    stopMotionLoop();
+                    if (hasPos && !isDragging) {
+                        render(normalizedPos, true);
+                    }
                 }
             } catch (err) {
                 console.error('ShutterControl UI payload error:', err);
@@ -405,7 +1153,29 @@
             }
         });
 
-        render(0, false);
+        function tryBootstrapInitialState() {
+            const candidates = [
+                window.symconValue,
+                window.initialValue,
+                window.visualizationValue
+            ];
+
+            for (const candidate of candidates) {
+                if (candidate === undefined || candidate === null || candidate === '') {
+                    continue;
+                }
+                window.handleMessage(candidate);
+                return true;
+            }
+            return false;
+        }
+
+        buildSlats();
+        render(0, true);
+
+        if (!tryBootstrapInitialState()) {
+            callSymconAction('Sync', 'init');
+        }
     </script>
 </body>
 </html>
